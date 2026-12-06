@@ -326,7 +326,8 @@ test('Course R places chances by the rankings, expands a single list, and links 
   .then(rows => rows.map(row => row.replace(/\s+/g, ' ').trim())), ['F 10%', 'B 60%', 'A+ 30%']);
  assert.equal(await card.getByText('20 recorded grades').count(), 1);
  await page.setViewportSize({width: 390, height: 900});
- assert.ok(await distribution.evaluate(list => {
+ await page.waitForFunction(() => {
+  const list = document.querySelector('.sfu-cd-distribution ul');
   const [low, high, mid] = [...list.querySelectorAll('.sfu-cd-grade-track > span')]
    .map(bar => bar.getBoundingClientRect());
   const chart = list.getBoundingClientRect();
@@ -334,7 +335,7 @@ test('Course R places chances by the rankings, expands a single list, and links 
    && low.height < mid.height && mid.height < high.height
    && low.bottom === high.bottom && high.bottom === mid.bottom
    && chart.left >= 0 && chart.right <= innerWidth;
- }));
+ }, null, {timeout: 5000});
  await page.setViewportSize({width: 1366, height: 900});
  assert.equal(await card.getByText('Community-reported course difficulty, workload and outcomes.').count(), 0);
 
