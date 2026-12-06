@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "SFU Helper",
-  "version": "3.18.22",
-  "description": "SFU course planning, grades, professor predictions, program progress, and Crowdmark PDF/course downloads with optional teacher marks.",
+  "version": "3.18.23",
+  "description": "Plan SFU courses, track grades and GPA, compare instructors, and download Crowdmark work as PDFs or course ZIPs.",
   "permissions": [
     "storage",
     "activeTab",
