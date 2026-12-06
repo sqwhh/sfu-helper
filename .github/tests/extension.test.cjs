@@ -64,4 +64,14 @@ test('The installed extension adds room links and applies settings from its popu
   await toggle.getByRole('button', { name: 'Off', exact: true, pressed: true }).waitFor();
   await on.click();
   await link.waitFor();
+
+  const crowdmarkPopup = await context.newPage();
+  await crowdmarkPopup.setViewportSize({ width: 400, height: 600 });
+  await crowdmarkPopup.addInitScript(() => {
+    chrome.tabs.query = async () => [{ title: 'Crowdmark', url: 'https://app.crowdmark.com/student/courses' }];
+  });
+  await crowdmarkPopup.goto(`${extensionOrigin}/${manifest.action.default_popup}`);
+  await crowdmarkPopup.getByRole('heading', { name: 'Crowdmark', exact: true }).waitFor();
+  assert.equal(await crowdmarkPopup.locator('#current-site-pill').textContent(), 'Exports');
+  assert.equal(await crowdmarkPopup.locator('#current-site-toggle').isVisible(), false);
 });
