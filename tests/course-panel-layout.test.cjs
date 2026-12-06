@@ -1,0 +1,11 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync(path.join(__dirname,'../extension/content.js'),'utf8'),start=source.indexOf('    function getCourseCardSideLayout('),end=source.indexOf('    function clearCourseCardSideReservation()',start);assert(start>0&&end>start);const sandbox={};vm.runInNewContext(source.slice(start,end)+'this.layout=getCourseCardSideLayout;',sandbox);const layout=sandbox.layout;
+let r=layout(1920,1000,{left:420,right:1500,width:1080});assert.equal(r.reserve,false);assert.equal(r.side,'right');assert.equal(r.width,392);assert(r.left>=1516);assert(r.left+r.width<=1908);
+r=layout(2560,1000,{left:740,right:1820,width:1080});assert.equal(r.reserve,false);assert.equal(r.width,480);assert(r.left>=1836);
+r=layout(1500,1000,{left:500,right:1470,width:970});assert.equal(r.side,'left');assert.equal(r.reserve,false);assert(r.left+r.width<=484);
+r=layout(1920,1000,{left:200,right:1720,width:1520});assert(r.reserve);assert.equal(r.width,480);assert.equal(r.naturalWidth,1520);assert(1920-r.reservedWidth>=980);
+r=layout(1500,1000,{left:0,right:1500,width:1500});assert(r.reserve);assert(1500-r.reservedWidth>=980);
+assert.equal(layout(1100,800,{left:50,right:1050,width:1000}),null);assert.equal(layout(1920,380,{left:200,right:1720,width:1520}),null);assert.equal(layout(1920,1000,{left:200,right:1720,width:1520},false),null);assert.equal(layout(1920,1000,null),null);assert.equal(layout(1920,1000,{left:0,right:0,width:0}),null);
+r=layout(1366,800,{left:12,right:954,width:942});assert(r&&!r.reserve,'a genuinely empty gutter can host a panel without shrinking the page');
+console.log('Course panel layout passed: natural right/left gutters, bounded panel width, readable reserved column, small/short viewport fallback and unsupported-container safety.');

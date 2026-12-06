@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>SFU Helper</title>
+<link href="ui/popup.css" rel="stylesheet"/>
+</head>
+<body><a class="skip-link" href="#app">Skip to controls</a>
+<main id="app">
+<header class="popup-header">
+<div class="brand-lockup">
+<div aria-hidden="true" class="brand-mark">SFU</div>
+<div>
+<h1>SFU Helper</h1>
+<p id="page-summary">Your SFU student toolkit</p>
+</div>
+</div>
+<div aria-label="Master helper switch" class="master-control">
+<span>Helper</span>
+<div aria-label="SFU Helper master switch" class="segment master" data-control="helperEnabled" role="group" title="Master switch. Off hides all SFU Helper additions on supported pages.">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</div>
+</header>
+<section aria-labelledby="course-manager-title" class="student-tools-panel">
+<div class="student-tools-heading"><h2 id="course-manager-title">Student tools</h2><span id="taken-course-count">0 saved</span></div>
+<div aria-label="SFU Helper navigation" class="student-tool-grid">
+<button class="student-tool featured" id="manage-taken-courses" type="button"><span aria-hidden="true" class="student-tool-icon">▦</span><span><strong>Course planner</strong><small>Course history, semesters, credits and GPA</small></span></button>
+<button class="student-tool" id="open-settings" type="button"><span aria-hidden="true" class="student-tool-icon">⚙</span><span><strong>Settings</strong><small>Ratings, pages and appearance</small></span></button>
+</div>
+</section><section aria-labelledby="current-page-title" class="panel current-page-card">
+<div class="card-heading">
+<div>
+<h2 id="current-page-title">Current page</h2>
+<p id="current-page-detail">Open a supported SFU page to use page controls.</p>
+</div>
+<span class="status-pill neutral" id="current-site-pill">Not detected</span>
+</div>
+<div class="current-page-actions">
+<div aria-label="Toggle SFU Helper on the current supported page" class="segment site-toggle" data-control="" id="current-site-toggle" role="group">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+<button class="link-button" id="open-settings-sites" type="button">Manage pages</button>
+</div>
+</section>
+
+<section aria-labelledby="quick-controls-title" class="panel quick-panel">
+<div class="section-title-row">
+<h2 id="quick-controls-title">Quick settings</h2>
+</div>
+<div class="quick-grid">
+<article class="quick-card wide">
+<div>
+<label>Professor display</label>
+<p>Rating badge, compact button, or hidden.</p>
+</div>
+<div aria-label="Professor display mode" class="segment" data-control="displayMode" role="group" title="Rating shows stars and difficulty. Button shows only a shortcut. Off hides only the RMP badge/button.">
+<button data-value="rating" type="button">Rating</button>
+<button data-value="button" type="button">Button</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</article>
+<article class="quick-card">
+<div>
+<label>Hide taken</label>
+<p>Hide saved courses on CourSys.</p>
+</div>
+<div aria-label="Hide completed courses on CourSys" class="segment two" data-control="takenCoursesHideEnabled" role="group" title="Hide saved courses only from CourSys rows.">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</article>
+<article class="quick-card">
+<div>
+<label>SFU dark mode</label>
+<p>Dark Reader for all sfu.ca pages.</p>
+</div>
+<div aria-label="SFU dark mode" class="segment two" data-control="sfuDarkModeEnabled" role="group" title="Enable Dark Reader across sfu.ca subdomains, including CAS.">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</article>
+</div>
+</section>
+<footer class="popup-footer compact-footer">
+<div aria-live="polite" class="status-wrap">
+<div id="status">Loading settings…</div>
+<div id="cache-status"></div>
+</div>
+</footer>
+</main>
+<script src="ui/popup.js"></script>
+</body>
+</html>

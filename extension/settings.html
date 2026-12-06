@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Settings — SFU Helper</title>
+<link href="ui/settings.css" rel="stylesheet"/>
+<link href="ui/app-shell.css" rel="stylesheet"/>
+</head>
+<body data-app-page="settings"><a class="skip-link" href="#settings-overview">Skip to settings</a>
+<main id="app">
+<header class="sfuh-appbar">
+<a class="sfuh-brand" href="taken-courses.html" aria-label="SFU Helper course planner">
+<span aria-hidden="true" class="sfuh-brand-mark">SFU</span>
+<span class="sfuh-brand-copy"><small>SFU Helper</small><strong>Settings</strong></span>
+</a>
+<nav aria-label="Main navigation" class="sfuh-primary-nav">
+<a data-app-page="courses" href="taken-courses.html"><span aria-hidden="true">▦</span>Course planner</a>
+<a data-app-page="settings" href="settings.html"><span aria-hidden="true">⚙</span>Settings</a>
+</nav>
+<div class="sfuh-appbar-tools settings-appbar-tools">
+<label class="search-box sfuh-search" for="settings-search">
+<span class="visually-hidden">Search settings</span>
+<input autocomplete="off" id="settings-search" placeholder="Search settings" spellcheck="false" type="search"/>
+</label>
+<div aria-label="Master helper switch" class="master-control sfuh-master-control">
+<span>Helper</span>
+<div aria-label="Setting options" class="segment master" data-control="helperEnabled" role="group" title="Turn all SFU Helper features on or off.">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</div>
+</div>
+</header><nav aria-label="Settings sections" class="settings-nav sfuh-section-nav"><a href="#settings-overview">Overview</a><a href="#settings-sites">Pages</a><a href="#settings-ratings">Ratings</a><a href="#settings-course-tools">Courses</a><a href="#settings-appearance">Appearance</a><a href="#settings-data">Data</a></nav>
+<section class="settings-section overview-section" data-search-text="overview helper status current state summary course planner saved courses quick access" data-settings-section="" id="settings-overview">
+<div class="section-head">
+<div>
+<span class="eyebrow">Overview</span>
+<h2>Current setup</h2>
+<p>Start here for the most common actions and a quick health check.</p>
+</div>
+</div>
+<div class="overview-grid">
+<article class="overview-card status-card" data-search-text="helper status active pages rating source theme summary" data-setting-item="">
+<div aria-hidden="true" class="card-icon">✓</div>
+<div>
+<h3>Helper status</h3>
+<dl class="summary-list">
+<div><dt>Master</dt><dd id="summary-helper">Checking…</dd></div>
+<div><dt>Pages</dt><dd id="summary-sites">Checking…</dd></div>
+<div><dt>Ratings</dt><dd id="summary-rating">Checking…</dd></div>
+<div><dt>Theme</dt><dd id="summary-theme">Checking…</dd></div>
+</dl>
+</div>
+</article>
+<article class="overview-card course-manager-card" data-search-text="course planner taken courses saved courses credits hide planned imported manager" data-setting-item="">
+<div>
+<span class="badge recommended">Core feature</span>
+<h3>Course Planner</h3>
+<p>Manage taken and planned courses used by CourSys hiding and course history tools.</p>
+<div class="course-manager-meta">
+<span id="taken-course-count">0 saved</span>
+<span id="taken-course-credit-summary">Credits tracked when available</span>
+</div>
+</div>
+<button class="utility-button primary-action" id="manage-taken-courses" title="Open the semester course planner." type="button">Open planner</button>
+</article>
+<article class="overview-card active-page-card" data-search-text="current active tab page supported site controls" data-setting-item="">
+<div aria-hidden="true" class="card-icon">⌁</div>
+<div>
+<h3>Active page</h3>
+<p id="active-page-copy">Open an SFU page to see which site switch controls it.</p>
+<span class="current-site-pill" hidden="" id="current-site-pill">Current page</span>
+</div>
+</article>
+</div>
+</section>
+<section class="settings-section sites-panel" data-search-text="supported pages sites courSys calendar outlines gosfu cart myschedule all on all off disable helper features site" data-settings-section="" id="settings-sites">
+<div class="section-head with-actions">
+<div>
+<span class="eyebrow">Supported Pages</span>
+<h2>Where SFU Helper works</h2>
+<p>If a supported page is Off, helper course features are disabled there. SFU dark mode has its own switch and now works across sfu.ca subdomains.</p>
+</div>
+<div aria-label="Quick site controls" class="section-actions">
+<button class="utility-button tiny" id="enable-all-sites" title="Enable SFU Helper on every supported page." type="button">All On</button>
+<button class="utility-button tiny ghost" id="disable-all-sites" title="Disable SFU Helper on every supported page." type="button">All Off</button>
+</div>
+</div>
+<div class="site-grid">
+<div class="site-card" data-search-text="coursys browse tables professor sort search hide taken courses ratings" data-setting-item="" data-site-control="rmpCourSysEnabled" title="All helper additions on CourSys course browse tables.">
+<div><strong>CourSys</strong><small>Ratings, search, sort, course hiding</small></div>
+<div aria-label="CourSys" class="segment mini" data-control="rmpCourSysEnabled" role="group">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</div>
+<div class="site-card" data-search-text="calendar sfu courses ratings course r" data-setting-item="" data-site-control="rmpCalendarEnabled" title="All helper additions on SFU Calendar pages.">
+<div><strong>Calendar</strong><small>Professor ratings and Course R</small></div>
+<div aria-label="Calendar" class="segment mini" data-control="rmpCalendarEnabled" role="group">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</div>
+<div class="site-card" data-search-text="outlines course outlines ratings course r" data-setting-item="" data-site-control="rmpOutlinesEnabled" title="All helper additions on SFU Course Outlines pages.">
+<div><strong>Outlines</strong><small>Professor and course helpers</small></div>
+<div aria-label="Outlines" class="segment mini" data-control="rmpOutlinesEnabled" role="group">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</div>
+<div class="site-card" data-search-text="gosfu cart peoplesoft enrollment course cart" data-setting-item="" data-site-control="rmpGoSfuEnabled" title="All helper additions on goSFU / PeopleSoft Enrollment Course Cart.">
+<div><strong>goSFU Cart</strong><small>PeopleSoft course cart helpers</small></div>
+<div aria-label="goSFU Cart" class="segment mini" data-control="rmpGoSfuEnabled" role="group">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</div>
+<div class="site-card" data-search-text="myschedule schedule results course cards" data-setting-item="" data-site-control="rmpMyScheduleEnabled" title="All helper additions inside mySchedule Schedule Results course cards.">
+<div><strong>mySchedule</strong><small>Schedule result course cards</small></div>
+<div aria-label="mySchedule" class="segment mini" data-control="rmpMyScheduleEnabled" role="group">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</div>
+</div>
+</section>
+<section class="settings-section rating-panel" data-search-text="ratings rate my professors rmp professor display score pills course warning course r button ranking source glow" data-settings-section="" id="settings-ratings">
+<div class="section-head">
+<div>
+<span class="eyebrow"><a class="official-link" href="https://www.ratemyprofessors.com/" rel="noopener noreferrer" target="_blank">Rate My Professors ↗</a></span>
+<h2>Ratings</h2>
+<p>Control what appears beside professors and how course ranking helpers behave.</p>
+</div>
+</div>
+<div class="settings-grid two-columns">
+<article class="setting-row prominent" data-search-text="professor display rating button off rmp badge" data-setting-item="">
+<div>
+<label>Professor display</label>
+<p>Show a full rating badge, a compact button, or hide the professor add-on.</p>
+</div>
+<div aria-label="Professor display" class="segment" data-control="displayMode" role="group" title="Rating shows stars and difficulty. Button shows only a shortcut. Off hides only the RMP badge/button.">
+<button data-value="rating" type="button">Rating</button>
+<button data-value="button" type="button">Button</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</article>
+<article class="setting-row" data-search-text="ratings source overall course course-specific reviews rmp" data-setting-item="">
+<div>
+<label>Ratings source</label>
+<p>Use overall professor data or reviews tagged to the visible course.</p>
+</div>
+<div aria-label="Ratings source" class="segment" data-control="ratingScope" role="group" title="Use professor overall stats or course-specific reviews when available.">
+<button data-value="overall" type="button">Overall</button>
+<button data-value="course" type="button">Course</button>
+</div>
+</article>
+<article class="setting-row" data-search-text="score pills colored professor score 0 100" data-setting-item="">
+<div>
+<label>Score pills</label>
+<p>Show compact colored 0–100 score circles beside professor names.</p>
+</div>
+<div aria-label="Score pills" class="segment two" data-control="scorePillsEnabled" role="group" title="Show or hide clickable 0–100 professor score circles.">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</article>
+<article class="setting-row" data-search-text="course warning weak reviews course specific warning pill" data-setting-item="">
+<div>
+<label>Course warning</label>
+<p>Warn when course-specific RMP data looks weaker than the overall professor rating.</p>
+</div>
+<div aria-label="Course warning" class="segment two" data-control="courseWarningEnabled" role="group" title="Show a warning if course-specific RMP data is weaker than the professor's overall rating.">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</article>
+</div>
+<article class="setting-row course-r-card" data-search-text="course r button hover best worst professors top 5 ranking source current instructor name glow" data-setting-item="">
+<div class="course-r-intro">
+<div aria-hidden="true" class="course-r-badge">R</div>
+<div>
+<label>Course R button</label>
+<p>Open a course to see up to the top 5 professors and the weakest available matches.</p>
+</div>
+</div>
+<div class="course-r-toggle">
+<span class="micro-label">Button</span>
+<div aria-label="Setting options" class="segment two" data-control="courseHoverEnabled" role="group" title="Show or hide the R course-ranking button on supported pages.">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</div>
+<details class="nested-options course-r-details" open="">
+<summary>Course R and professor glow options</summary>
+<div aria-live="polite" class="course-r-options">
+<div class="sub-setting">
+<div>
+<span class="micro-label">Ranking uses</span>
+<p>Also affects professor name glow on specific course pages.</p>
+</div>
+<div aria-label="Setting options" class="segment" data-control="courseRankScope" role="group" title="Rank professors by overall RMP score or this-course reviews when available.">
+<button data-value="overall" type="button">Overall</button>
+<button data-value="course" type="button">Course</button>
+</div>
+</div>
+<div class="sub-setting">
+<div>
+<span class="micro-label">Name glow</span>
+<p>Softly highlight only the single best and single weakest professor.</p>
+</div>
+<div aria-label="Setting options" class="segment two" data-control="courseProfessorHighlightEnabled" role="group" title="Softly highlight only the single best and single weakest professor when a specific course is visible.">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</div>
+</div>
+</details>
+</article>
+</section>
+<div class="settings-grid lower-grid">
+<section class="settings-section" data-search-text="course tools course planner hide taken courses coursys search professor sort addons" data-settings-section="" id="settings-course-tools">
+<div class="section-head">
+<div>
+<span class="eyebrow">Course Tools</span>
+<h2>Course helpers</h2>
+<p>Useful course and CourSys tools kept easy to find.</p>
+</div>
+</div>
+<div class="stacked-settings">
+<article class="setting-row" data-search-text="taken courses hide course planner saved courses coursys rows" data-setting-item="">
+<div>
+<label>Taken courses</label>
+<p>Hide saved courses from CourSys rows. Course Planner stays available above.</p>
+</div>
+<div class="row-actions">
+<button class="utility-button tiny" id="manage-taken-courses-inline" title="Open the semester course planner." type="button">Manage</button>
+<div aria-label="Setting options" class="segment mini" data-control="takenCoursesHideEnabled" role="group" title="Hide saved courses only from CourSys rows.">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</div>
+</article>
+<article class="setting-row" data-search-text="coursys subject search dropdown cmpt searchable picker" data-setting-item="">
+<div>
+<label>CourSys search <span class="badge">CourSys only</span></label>
+<p>Replace the subject dropdown with a faster searchable subject picker.</p>
+</div>
+<div aria-label="CourSys search CourSys only" class="segment mini" data-control="courSysSubjectSearchEnabled" role="group" title="Use the searchable subject picker on CourSys.">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</article>
+<article class="setting-row" data-search-text="professor sort coursys score sort instructor header overall course sorting" data-setting-item="">
+<div>
+<label>Professor sort <span class="badge">CourSys only</span></label>
+<p>Show the RMP score sorting control in the CourSys Instructor(s) header.</p>
+</div>
+<div aria-label="Professor sort CourSys only" class="segment mini" data-control="courSysScoreSortEnabled" role="group" title="Show or hide the Overall/Course + sort control in the CourSys Instructor(s) header.">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</article>
+</div>
+</section>
+<section class="settings-section" data-search-text="appearance interface theme auto light dark sfu dark mode dark reader display preferences" data-settings-section="" id="settings-appearance">
+<div class="section-head">
+<div>
+<span class="eyebrow">Appearance</span>
+<h2>Interface</h2>
+<p>Control extension windows and the optional SFU website dark mode across sfu.ca subdomains.</p>
+</div>
+</div>
+<div class="stacked-settings">
+<article class="setting-row" data-search-text="theme extension auto light dark popup manager widgets" data-setting-item="">
+<div>
+<label>Extension theme</label>
+<p>Controls popup, settings, Course Planner, and helper widgets.</p>
+</div>
+<div aria-label="Extension theme" class="segment theme" data-control="theme" role="group" title="Choose the theme for all SFU Helper windows and widgets.">
+<button data-value="auto" type="button">Auto</button>
+<button data-value="light" type="button">Light</button>
+<button data-value="dark" type="button">Dark</button>
+</div>
+</article>
+<article class="setting-row" data-search-text="sfu dark mode dark reader supported sfu pages appearance" data-setting-item="">
+<div>
+<label>SFU dark mode</label>
+<p>Enable Dark Reader styling on sfu.ca pages, including CAS, CourSys, goSFU, Calendar, and Outlines.</p>
+</div>
+<div aria-label="SFU dark mode" class="segment mini" data-control="sfuDarkModeEnabled" role="group" title="Enable Dark Reader across sfu.ca subdomains, including CAS.">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</article>
+</div>
+</section>
+</div>
+<section class="settings-section backup-section" data-search-text="backup restore export import settings course planner data json reset defaults maintenance advanced cache debug log" data-settings-section="" id="settings-data">
+<div class="section-head">
+<div>
+<span class="eyebrow">Backup &amp; Maintenance</span>
+<h2>Data and advanced tools</h2>
+<p>Export data safely. Technical and destructive actions are separated below.</p>
+</div>
+</div>
+<div class="backup-grid">
+<article class="tool-card" data-search-text="export import settings preferences backup restore json" data-setting-item="">
+<h3>Settings backup</h3>
+<p>Export or import SFU Helper preferences without touching cache or logs.</p>
+<div class="button-row">
+<button class="utility-button" id="export-settings" type="button">Export settings</button>
+<button class="utility-button ghost" id="import-settings" type="button">Import settings</button>
+<input accept="application/json,.json" hidden="" id="import-settings-input" type="file"/>
+</div>
+</article>
+<article class="tool-card" data-search-text="export import course planner data taken courses semesters credits backup restore" data-setting-item="">
+<h3>Course Planner data</h3>
+<p>Export every recorded course attempt with grades, units, WQB, notes, available catalog details, and your saved Academic Requirements report.</p>
+<div class="button-row">
+<button class="utility-button" id="export-course-data" type="button">Export courses</button>
+<button class="utility-button ghost" id="import-course-data" type="button">Import courses</button>
+<input accept="application/json,.json,.html,.htm" hidden="" id="import-course-data-input" type="file"/>
+</div>
+</article>
+</div>
+<details class="advanced-panel" data-search-text="advanced maintenance clear cache debug log reset log reset defaults dangerous technical tools" data-setting-item="">
+<summary>
+<span>Advanced / Maintenance</span>
+<small>Cache, logs, and reset tools</small>
+</summary>
+<div class="advanced-grid">
+<button class="utility-button" id="clear-cache" title="Clear locally cached Rate My Professors and CourseDiggers lookup data." type="button">Clear cache</button>
+<button class="utility-button" id="download-log" title="Download a structured JSON debug report with logs, settings, environment, and active page state." type="button">Debug log</button>
+<button class="utility-button danger ghost" id="reset-log" title="Delete the stored SFU Helper debug log." type="button">Reset log</button>
+<button class="utility-button danger" id="reset-settings-defaults" title="Reset preferences to defaults while preserving Course Planner data." type="button">Reset preferences</button>
+</div>
+</details>
+</section>
+<p class="empty-search" hidden="" id="search-empty">No settings match your search.</p>
+<div aria-live="polite" class="status-wrap">
+<div id="status">Open an SFU page to use page controls.</div>
+<div id="cache-status"></div>
+</div>
+</main>
+<script src="ui/app-navigation.js"></script>
+<script src="modules/course-data.js"></script>
+<script src="data/calendar-program-catalog.js"></script>
+<script src="data/wqb-catalog.js"></script>
+<script src="modules/academic-requirements.js"></script>
+<script src="modules/wqb.js"></script>
+<script src="ui/settings.js"></script>
+</body>
+</html>

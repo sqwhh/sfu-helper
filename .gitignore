@@ -3,6 +3,7 @@
 .vscode/
 node_modules/
 .dev-profile/
+/SFU-Helper-v3.18.21/
 test-results/
 playwright-report/
 coverage/
