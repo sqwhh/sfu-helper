@@ -7,13 +7,21 @@ const { chromium } = require('playwright');
 const extensionPath = path.resolve(process.env.SFU_E2E_EXTENSION_DIR || path.join(__dirname, '../../extension'));
 const manifest = require(path.join(extensionPath, 'manifest.json'));
 const scheduleUrl = 'https://myschedule.erp.sfu.ca/sfu-helper-test';
+const courSysUrl = 'https://coursys.sfu.ca/browse/';
+const testPages = new Map([
+  [scheduleUrl, '<!doctype html><p>Lecture room AQ 3005</p>'],
+  [courSysUrl, `<!doctype html><table id="courses">
+    <thead><tr><th>Semester</th><th>Course</th><th>Instructor(s)</th></tr></thead>
+    <tbody><tr><td>Spring 2027</td><td><a href="/browse/info/2027sp-cmpt-225-d100">CMPT 225 D100</a></td><td>TBA</td></tr></tbody>
+  </table>`],
+]);
 
 test('The manifest description fits the Chrome Web Store limit', () => {
   assert.equal(typeof manifest.description, 'string');
   assert.ok([...manifest.description].length <= 132, 'The manifest description must be at most 132 characters');
 });
 
-test('The installed extension adds room links and applies settings from its popup', { timeout: 30000 }, async t => {
+test('The installed extension adds working page controls and applies settings from its popup', { timeout: 30000 }, async t => {
   const context = await chromium.launchPersistentContext('', {
     channel: 'chromium',
     headless: true,
@@ -26,14 +34,21 @@ test('The installed extension adds room links and applies settings from its popu
   const extensionOrigin = `chrome-extension://${new URL(worker.url()).host}`;
   assert.equal(await worker.evaluate(() => chrome.runtime.getManifest().version), manifest.version);
 
-  await context.route(/^https?:\/\//, route => route.request().url() === scheduleUrl
-    ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Lecture room AQ 3005</p>' })
-    : route.abort());
+  await context.route(/^https?:\/\//, route => {
+    const body = testPages.get(route.request().url());
+    return body ? route.fulfill({ contentType: 'text/html', body }) : route.abort();
+  });
   const schedule = context.pages()[0];
   await schedule.goto(scheduleUrl);
   const link = schedule.locator('a.sfu-room-map-link');
   await link.waitFor();
   assert.equal(new URL(await link.getAttribute('href')).searchParams.get('q'), 'AQ 3005');
+
+  const courSys = await context.newPage();
+  await courSys.goto(courSysUrl);
+  await courSys.locator('button.sfu-course-r-pill[data-sfu-course-rank-course="CMPT225"]').click();
+  await courSys.locator('#sfu-course-hover-card').waitFor();
+  await courSys.close();
 
   const popup = await context.newPage();
   await popup.setViewportSize({ width: 400, height: 600 });

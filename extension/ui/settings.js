@@ -18,6 +18,7 @@ const DEFAULT_SETTINGS = {
   courSysScoreSortScope: "overall",
   courseHoverEnabled: true,
   courseRankScope: "overall",
+  courseRankHideUnrated: false,
   courseProfessorHighlightEnabled: true,
   courseProfessorHighlightLimit: 1,
   courseWarningEnabled: true,
@@ -49,6 +50,7 @@ const BOOLEAN_CONTROLS = new Set([
   "scorePillsEnabled",
   "courSysScoreSortEnabled",
   "courseHoverEnabled",
+  "courseRankHideUnrated",
   "courseProfessorHighlightEnabled",
   "courseWarningEnabled",
   "courSysSubjectSearchEnabled",
@@ -204,6 +206,7 @@ function normalizeSettings(value = {}) {
   merged.scorePillsEnabled = normalizeBoolean(merged.scorePillsEnabled, DEFAULT_SETTINGS.scorePillsEnabled);
   merged.courSysScoreSortEnabled = normalizeBoolean(merged.courSysScoreSortEnabled, DEFAULT_SETTINGS.courSysScoreSortEnabled);
   merged.courseHoverEnabled = normalizeBoolean(merged.courseHoverEnabled, DEFAULT_SETTINGS.courseHoverEnabled);
+  merged.courseRankHideUnrated = normalizeBoolean(merged.courseRankHideUnrated, DEFAULT_SETTINGS.courseRankHideUnrated);
   merged.courseProfessorHighlightEnabled = normalizeBoolean(merged.courseProfessorHighlightEnabled, DEFAULT_SETTINGS.courseProfessorHighlightEnabled);
   merged.courseProfessorHighlightLimit = 1;
   merged.courseWarningEnabled = normalizeBoolean(merged.courseWarningEnabled, DEFAULT_SETTINGS.courseWarningEnabled);
@@ -771,6 +774,9 @@ function renderControls() {
     });
   });
 
+  const hideUnrated = document.getElementById("course-rank-hide-unrated");
+  if (hideUnrated) hideUnrated.checked = settings.courseRankHideUnrated;
+
   const app = document.getElementById("app");
   if (app) app.dataset.helperEnabled = settings.helperEnabled ? "true" : "false";
   applyTheme();
@@ -1098,7 +1104,7 @@ async function clearRmpCache() {
     return;
   }
   const allValues = await chrome.storage.local.get(null);
-  const preserved = new Set(['settings','action-log','subject-preferences','academic-requirements','program-progress-preferences','wqb-course-data','course-details'].map(name=>STORAGE_PREFIX+name));
+  const preserved = new Set(['settings','action-log','subject-preferences','academic-requirements','program-progress-preferences','wqb-course-data','course-details','course-card-layout'].map(name=>STORAGE_PREFIX+name));
   const keysToDelete = Object.keys(allValues).filter(key=>key.startsWith(STORAGE_PREFIX)&&!preserved.has(key));
   if (keysToDelete.length) await chrome.storage.local.remove(keysToDelete);
 
@@ -1125,6 +1131,14 @@ function setupListeners() {
         setCacheStatus("Could not save setting. Try reopening the popup.");
         renderControls();
       });
+    });
+  });
+
+  const hideUnrated = document.getElementById("course-rank-hide-unrated");
+  hideUnrated?.addEventListener("change", () => {
+    updateSetting("courseRankHideUnrated", hideUnrated.checked ? "on" : "off").catch(() => {
+      setCacheStatus("Could not save setting.");
+      renderControls();
     });
   });
 
