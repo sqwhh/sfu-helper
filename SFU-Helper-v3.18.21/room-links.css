@@ -1,0 +1,16 @@
+a.sfu-room-map-link {
+  color: inherit !important;
+  cursor: pointer;
+  text-decoration-line: underline !important;
+  text-decoration-style: dotted !important;
+  text-underline-offset: 3px;
+}
+a.sfu-room-map-link:hover,
+a.sfu-room-map-link:focus-visible {
+  text-decoration-style: solid !important;
+}
+a.sfu-room-map-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 2px;
+}

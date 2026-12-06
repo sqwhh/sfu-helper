@@ -1,0 +1,15 @@
+/* The overview uses mySchedule's native mdl-button styling beside Print/Share. */
+#sfu-share-notice button,#sfu-share-dialog button{font:500 12px Arial,sans-serif!important;line-height:normal!important;border:0!important;border-radius:4px!important;padding:8px 11px!important;background:#328cc1!important;color:#fff!important;cursor:pointer;letter-spacing:.025em}
+.sfu-share-copy:disabled,.sfu-share-course:disabled,#sfu-share-dialog button:disabled{opacity:.6;cursor:wait}
+.sfu-share-course{display:inline-block!important;box-sizing:border-box;font:inherit!important;line-height:normal!important;font-weight:400!important;text-transform:none!important;letter-spacing:normal!important;white-space:nowrap;vertical-align:baseline;height:auto!important;min-height:0!important;min-width:0!important;padding:1px 6px!important;margin:0 0 0 4px!important;border:1px solid rgba(127,127,127,.4)!important;border-radius:3px!important;background:transparent!important;color:inherit!important;box-shadow:none!important;cursor:pointer}
+.sfu-share-course:hover{background:rgba(127,127,127,.12)!important}
+.sfu-share-copy:focus-visible,.sfu-share-course:focus-visible,#sfu-share-notice button:focus-visible,#sfu-share-dialog button:focus-visible{outline:2px solid #a6192e!important;outline-offset:2px!important}
+#sfu-share-notice{position:fixed;bottom:16px;right:16px;z-index:2147483647;max-width:min(620px,calc(100vw - 32px));display:flex;align-items:center;gap:9px;flex-wrap:wrap;background:#fff;color:#333;border:1px solid #bbb;border-top:4px solid #a6192e;box-shadow:0 3px 16px #0003;border-radius:4px;padding:12px;font:13px/1.5 Arial,sans-serif}
+#sfu-share-notice span{flex:1 1 220px;overflow-wrap:anywhere}
+#sfu-share-dialog{position:fixed;inset:0;box-sizing:border-box;max-width:min(860px,calc(100vw - 24px));width:860px;max-height:90vh;border:1px solid #aaa;border-top:5px solid #a6192e;border-radius:4px;background:#e7e8ea;color:#333;padding:12px;overflow:auto;font:13px Arial,sans-serif}
+#sfu-share-dialog::backdrop{background:#0008}
+#sfu-share-dialog .sfu-share-dialog-head,#sfu-share-dialog .sfu-share-dialog-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 12px}
+#sfu-share-dialog .sfu-share-dialog-actions{justify-content:flex-end;margin:12px 0 0}
+#sfu-share-dialog img{display:block;width:100%;height:auto;background:#fff}
+@media(pointer:coarse){.sfu-share-copy,#sfu-share-dialog button,#sfu-share-notice button{min-height:44px}}
+@media print{.sfu-share-copy,.sfu-share-course{display:none!important}}

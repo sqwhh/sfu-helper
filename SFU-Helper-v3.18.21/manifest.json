@@ -1,0 +1,237 @@
+{
+  "manifest_version": 3,
+  "name": "SFU Helper",
+  "version": "3.18.21",
+  "description": "SFU course planning, grades, professor predictions, program progress, and Crowdmark PDF/course downloads with optional teacher marks.",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "clipboardWrite"
+  ],
+  "host_permissions": [
+    "https://www.ratemyprofessors.com/*",
+    "https://ratemyprofessors.com/*",
+    "https://coursys.sfu.ca/*",
+    "https://*.sfu.ca/*",
+    "https://sfu.ca/*",
+    "https://www.coursediggers.com/*",
+    "https://coursediggers.com/*",
+    "https://app.crowdmark.com/*",
+    "https://*.crowdmark.com/*",
+    "https://*.cloudfront.net/*",
+    "https://*.amazonaws.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "SFU Helper",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://coursys.sfu.ca/browse/*"],
+      "css": ["coursys-taken-start.css"],
+      "js": ["coursys-taken-start.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://sfu.ca/*",
+        "https://*.sfu.ca/*"
+      ],
+      "css": [
+        "sfu-anti-flash.css"
+      ],
+      "js": [
+        "sfu-dark-boot.js",
+        "darkreader.js",
+        "sfu-dark-reader.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
+    },
+    {
+      "matches": [
+        "https://coursys.sfu.ca/*",
+        "https://www.sfu.ca/students/calendar/*",
+        "https://www.sfu.ca/outlines.html*"
+      ],
+      "js": [
+        "coursediggers-map.js",
+        "course-credits.js",
+        "modules/course-insights.js",
+        "modules/outline-history.js",
+        "modules/course-data.js",
+        "course-relations.js",
+        "modules/prerequisites.js",
+        "modules/calendar-prerequisites.js",
+        "content.js",
+        "room-links.js"
+      ],
+      "run_at": "document_idle",
+      "css": [
+        "course-insights.css",
+        "room-links.css"
+      ]
+    },
+    {
+      "matches": [
+        "https://sims.erp.sfu.ca/*",
+        "https://go.sfu.ca/*"
+      ],
+      "js": [
+        "gosfu-course-history-main.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://sims.erp.sfu.ca/*",
+        "https://go.sfu.ca/*"
+      ],
+      "js": [
+        "coursediggers-map.js",
+        "course-credits.js",
+        "modules/course-insights.js",
+        "modules/course-data.js",
+        "course-relations.js",
+        "modules/prerequisites.js",
+        "modules/calendar-prerequisites.js",
+        "content.js",
+        "room-links.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true,
+      "css": [
+        "course-insights.css",
+        "room-links.css"
+      ]
+    },
+    {
+      "matches": [
+        "https://myschedule.erp.sfu.ca/*"
+      ],
+      "js": [
+        "coursediggers-map.js",
+        "course-credits.js",
+        "modules/course-insights.js",
+        "modules/course-data.js",
+        "course-relations.js",
+        "modules/prerequisites.js",
+        "modules/calendar-prerequisites.js",
+        "content.js",
+        "room-links.js"
+      ],
+      "run_at": "document_idle",
+      "css": [
+        "course-insights.css",
+        "room-links.css"
+      ]
+    },
+    {
+      "matches": [
+        "https://www.sfu.ca/students/calendar/*",
+        "https://sfu.ca/students/calendar/*"
+      ],
+      "js": [
+        "modules/course-data.js",
+        "course-relations.js",
+        "modules/course-equivalents.js",
+        "modules/academic-requirements.js",
+        "wqb-catalog.js",
+        "modules/wqb.js",
+        "modules/program-progress.js",
+        "program-pathway-catalog.js",
+        "modules/program-pathways.js",
+        "modules/program-units.js"
+      ],
+      "css": [
+        "program-progress.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://sims.erp.sfu.ca/*",
+        "https://go.sfu.ca/*"
+      ],
+      "js": [
+        "modules/course-data.js",
+        "modules/academic-requirements.js"
+      ],
+      "css": [
+        "program-progress.css"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
+    },
+    {
+      "matches": [
+        "https://app.crowdmark.com/*"
+      ],
+      "js": [
+        "crowdmark-export-core.js",
+        "crowdmark-pdf.js",
+        "vendor/crowdmark-dom.js",
+        "crowdmark-render.js",
+        "crowdmark-course-ui.js",
+        "crowdmark.js"
+      ],
+      "css": [
+        "crowdmark.css"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://myschedule.erp.sfu.ca/*"
+      ],
+      "js": [
+        "share-snapshot.js",
+        "myschedule-share.js"
+      ],
+      "css": [
+        "share-snapshot.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "coursys-datatables-bridge.js"
+      ],
+      "matches": [
+        "https://coursys.sfu.ca/*"
+      ]
+    }
+  ],
+  "options_ui": {
+    "page": "settings.html",
+    "open_in_tab": true
+  }
+}

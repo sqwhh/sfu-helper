@@ -1,0 +1,16 @@
+{
+  "name": "sfu-helper",
+  "version": "3.18.21",
+  "private": true,
+  "scripts": {
+    "dev": "node scripts/dev.cjs",
+    "test": "node --test tests/*.test.cjs",
+    "test:browser": "node --test tests/browser/*.test.cjs",
+    "test:e2e": "node --test tests/e2e/*.test.cjs",
+    "test:all": "node tests/run-all.cjs"
+  },
+  "devDependencies": {
+    "linkedom": "0.18.14",
+    "playwright": "1.65.2"
+  }
+}

@@ -1,0 +1,18 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),{pageScript,context}=require('./helpers/runtime.cjs');
+const r=pageScript('taken-courses.js'),P=r.c;
+const attempt=(course,grade,status='Taken',termId='2026-fall',credits=3)=>({course,grade,status,termId,credits});
+const credits=rows=>P.calculateEarnedCreditSummary([{termId:'2026-fall',courses:rows.map(r=>r.course),courseRecords:rows}]);
+for(const grade of ['F','FD','NC','WD','WE','W','AU','N','IP',''])test('Earned units exclude '+(grade||'missing grade'),()=>assert.equal(credits([attempt('CMPT201',grade)]).earnedCredits,0));
+for(const grade of ['A+','C-','D','P','CR'])test('Earned units retain passing '+grade,()=>assert.equal(credits([attempt('MBB222',grade)]).earnedCredits,3));
+test('Transfer units count once and do not enter GPA',()=>{const a=attempt('MATH151','A','Transfer');assert.equal(credits([a,a]).earnedCredits,3);assert.equal(P.calculateGPA([a]).gpa,null);});
+test('GPA retains higher earlier SFU grade after a lower retake',()=>assert.equal(P.calculateGPA([attempt('MATH152','A'),attempt('MATH152','C','Taken','2027-spring')]).gpa,4));
+test('A future planned retake cannot erase a completed GPA grade',()=>assert.equal(P.calculateGPA([attempt('MATH152','B'),attempt('MATH152','','Planned','2027-spring')]).gpa,3));
+test('An in-progress row with a stale grade is excluded',()=>assert.equal(P.calculateGPA([attempt('MBB222','A','In Progress')]).gpa,null));
+test('Equal-grade retakes select the later attempt',()=>{const out=P.calculateGPA([attempt('MATH152','B','Taken','2026-spring'),attempt('MATH152','B')]);assert.equal(out.countedCourses,1);assert.ok(Object.keys(out.countedCourseIds)[0].startsWith('2026-fall'));});
+test('Weighted GPA uses units, includes F and excludes P',()=>{const out=P.calculateGPA([attempt('CMPT201','A','Taken','2026-fall',4),attempt('MBB222','F'),attempt('ENGL112','P')]);assert.equal(out.gpa,2.286);assert.equal(out.gpaCredits,7);});
+test('Chronological term parsing includes SFU 1267 and Winter is not silently invented',()=>{assert.equal(P.getCourseTermSortValue({term:'1267'}),Date.UTC(2026,8,1));assert.equal(P.parseTermId('2026-winter'),null);});
+test('Semester range crosses years Spring/Summer/Fall exactly once',()=>assert.equal(Array.from(P.buildTermRange('2026-fall','2027-summer')).join(','),'2026-fall,2027-spring,2027-summer'));
+const m=context();m.load('modules/course-manager-ui.js');const Y=m.window.SFUCourseManagerUI;
+for(const [n,year] of [[0,1],[29.99,1],[30,2],[59.99,2],[60,3],[89.99,3],[90,4],[180,4]])test('Standing boundary '+n+' units',()=>assert.equal(Y.deriveCreditProgress(n).yearLevel,year));
+test('Only a future last-added semester may be deleted',()=>{const compare=(a,b)=>Y.parseTermId(a).sortValue-Y.parseTermId(b).sortValue;assert.equal(Y.canDeleteAddedSemester('2027-spring','2027-spring','2026-fall',compare),true);assert.equal(Y.canDeleteAddedSemester('2026-fall','2026-fall','2026-fall',compare),false);});

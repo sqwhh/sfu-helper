@@ -1,0 +1,15 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),assert=require('node:assert/strict');
+const context={window:{}};for(const f of ['modules/course-data.js','course-relations.js','modules/course-equivalents.js'])vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..',f),'utf8'),context);
+const D=context.window.SFUCourseData,E=context.window.SFUCourseEquivalents;
+const model={title:'Computing Science Major',groups:[{mode:'all',slots:[[{course:'CMPT120'}],[{course:'CMPT125'}]]}]};
+const snapshot={programTitles:['COMPUTING SCIENCE MAJOR'],requirements:[{reportedStatus:'reported-satisfied',metric:{type:'courses',required:2,applied:2},requiredCourses:['CMPT120','CMPT125'],appliedCourses:[{course:'CMPT130'},{course:'CMPT135'}]}]};
+const records=[{course:'CMPT130',grade:'A',status:'Taken',completion:'completed'},{course:'CMPT135',status:'In Progress',completion:'in-progress'}];
+let mapping=E.approvedMappings(model,snapshot);assert.equal(mapping.CMPT120.source,'CMPT130');assert.equal(mapping.CMPT125.source,'CMPT135');assert.equal(E.resolve('CMPT120',records,mapping).state,'completed');assert.equal(E.resolve('CMPT125',records,mapping).state,'in-progress');assert.equal(E.resolve('CMPT120',records).state,'completed');assert.equal(E.resolve('CMPT120',records).calendarEquivalent,true);assert.equal(Object.keys(E.approvedMappings({...model,title:'Business Major'},snapshot)).length,0);
+assert.equal(E.resolve('CMPT125',records).state,'remaining','an in-progress equivalent is not completed');
+assert.equal(E.resolve('CMPT120',[{course:'CMPT130',completion:'not-completed',grade:'F'}]).state,'remaining');
+assert.equal(E.resolve('CMPT120',[...records,{course:'CMPT120',completion:'completed',grade:'A'}]).equivalent,undefined,'direct completion stays green');
+const bundleModel={title:model.title,groups:[{mode:'all',slots:[[{course:'CMPT135'}]]}]};
+const bundleReport={programTitles:snapshot.programTitles,requirements:[{reportedStatus:'reported-satisfied',metric:{type:'courses',required:1,applied:2},requiredCourses:['CMPT135'],appliedCourses:[{course:'CMPT125'},{course:'CMPT127'}]}]};
+mapping=E.approvedMappings(bundleModel,bundleReport);assert.equal(mapping.CMPT135.sources.length,2);assert.notEqual(E.resolve('CMPT135',[{course:'CMPT125',completion:'completed'}],mapping).state,'completed');assert.equal(E.resolve('CMPT135',[{course:'CMPT125',completion:'completed'},{course:'CMPT127',completion:'in-progress'}],mapping).state,'in-progress');
+console.log('Equivalence tests passed: calendar equivalents count, direct completion wins, pending/failed courses excluded, and full approved combinations required.');
