@@ -1579,4 +1579,8 @@ async function init() {
   setStatus("Ready. Changes save automatically.");
 }
 
-init().catch(() => setStatus("Could not load course planner."));
+init().catch(() => {
+  document.querySelectorAll(".sfu-skeleton-value").forEach(value => value.replaceWith("—"));
+  document.querySelector(".sfu-semester-placeholder")?.remove();
+  setStatus("Could not load course planner.");
+});

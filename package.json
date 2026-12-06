@@ -1,6 +1,6 @@
 {
   "name": "sfu-helper",
-  "version": "3.18.23",
+  "version": "3.18.29",
   "private": true,
   "scripts": {
     "dev": "node scripts/dev.cjs",

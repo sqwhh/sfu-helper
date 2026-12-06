@@ -73,3 +73,19 @@ assert.equal(noSummerHistory.seasonalHistory, false);
 assert.equal(noSummerHistory.evidence, 'Limited');
 assert.equal(noSummerHistory.candidates.length, 2);
 console.log('All forecast and history tests passed, including 6 Fall vs 5 Winter.');
+
+require('node:test').test('CourseDiggers distribution reads grade counts without treating metadata as grades', () => {
+  const payload = {
+    name: 'CMPT 120',
+    labels: ['Median Grade', 'Fail Rate', 'F', 'B-', 'A+'],
+    xlabels: [2, 3, 4],
+    data: [['B-', 12, 4, 11, 0]]
+  };
+  const distribution = api.parseCourseDiggersDistribution(payload, 'CMPT120');
+  assert.equal(distribution.total, 15);
+  assert.equal(JSON.stringify(distribution.grades), JSON.stringify([
+    { grade: 'F', count: 4 }, { grade: 'B-', count: 11 }, { grade: 'A+', count: 0 }
+  ]));
+  assert.equal(api.parseCourseDiggersDistribution(payload, 'CMPT125'), null);
+  assert.equal(api.parseCourseDiggersDistribution({...payload, data: [['B-', 12, 4, -1, 0]]}, 'CMPT120'), null);
+});

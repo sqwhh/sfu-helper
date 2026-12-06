@@ -8,6 +8,7 @@
 <link href="ui/taken-courses.css" rel="stylesheet"/>
 <link href="ui/app-shell.css" rel="stylesheet"/>
 <link href="share-snapshot.css" rel="stylesheet"/>
+<link href="ui/skeleton.css" rel="stylesheet"/>
 </head>
 <body data-app-page="courses"><a class="skip-link" href="#planner-tools">Skip to course planner</a>
 <main id="app">
@@ -21,11 +22,11 @@
 <a data-app-page="settings" href="settings.html"><span aria-hidden="true">⚙</span>Settings</a>
 </nav>
 <div class="sfuh-appbar-tools planner-summary" aria-label="Academic progress summary">
-<div class="sfuh-stat"><strong id="total-count">0</strong><span>credits</span></div>
-<div class="sfuh-stat"><strong id="credit-count">0</strong><span>courses</span></div>
+<div class="sfuh-stat"><strong id="total-count"><span class="sfu-skeleton-value sfu-skeleton-deferred" role="status" aria-label="Loading"><i class="sfu-rmp-skeleton-shape"></i></span></strong><span>credits</span></div>
+<div class="sfuh-stat"><strong id="credit-count"><span class="sfu-skeleton-value sfu-skeleton-deferred" role="status" aria-label="Loading"><i class="sfu-rmp-skeleton-shape"></i></span></strong><span>courses</span></div>
 <div aria-live="polite" class="sfuh-year" id="student-year-card" role="status" title="Calculated from completed Taken and Transfer credits">
 <span aria-hidden="true" class="year-level-icon" id="student-year-icon">1</span>
-<span class="year-level-copy"><strong id="student-year-label">Year 1</strong><small id="student-year-academic-year">0 / 30 credits</small></span>
+<span class="year-level-copy"><strong id="student-year-label"><span class="sfu-skeleton-value sfu-skeleton-deferred" role="status" aria-label="Loading"><i class="sfu-rmp-skeleton-shape"></i></span></strong><small id="student-year-academic-year"><span class="sfu-skeleton-value sfu-skeleton-deferred" role="status" aria-label="Loading"><i class="sfu-rmp-skeleton-shape"></i></span></small></span>
 </div>
 </div>
 </header><nav aria-label="Course planner sections" class="planner-nav sfuh-section-nav"><a href="#planner-tools">Semester setup</a><a href="#gpa-summary-card">GPA</a><a href="#semester-list">Semesters</a></nav><section aria-label="Course planner controls" class="control-grid" id="planner-tools">
@@ -70,33 +71,39 @@
 <div class="gpa-main">
 <p class="eyebrow">GPA calculator</p>
 <h2 id="gpa-summary-title">Cumulative GPA</h2>
-<div class="gpa-value" id="gpa-value">—</div>
+<div class="gpa-value" id="gpa-value"><span class="sfu-skeleton-value sfu-skeleton-deferred" role="status" aria-label="Loading"><i class="sfu-rmp-skeleton-shape"></i></span></div>
 <p class="gpa-note">Final letter grades count; the higher repeat grade is used (latest on ties). Transfers and unfinished rows do not count.</p>
 </div>
 <div aria-label="GPA calculation details" class="gpa-metrics">
 <div class="gpa-metric">
-<span id="gpa-credits-count">0</span>
+<span id="gpa-credits-count"><span class="sfu-skeleton-value sfu-skeleton-deferred" role="status" aria-label="Loading"><i class="sfu-rmp-skeleton-shape"></i></span></span>
 <small>GPA credits counted</small>
 </div>
 <div class="gpa-metric">
-<span id="gpa-courses-count">0</span>
+<span id="gpa-courses-count"><span class="sfu-skeleton-value sfu-skeleton-deferred" role="status" aria-label="Loading"><i class="sfu-rmp-skeleton-shape"></i></span></span>
 <small>courses counted</small>
 </div>
 <div class="gpa-metric muted">
-<span id="gpa-transfer-excluded">0</span>
+<span id="gpa-transfer-excluded"><span class="sfu-skeleton-value sfu-skeleton-deferred" role="status" aria-label="Loading"><i class="sfu-rmp-skeleton-shape"></i></span></span>
 <small>transfer credits excluded</small>
 </div>
 <div class="gpa-metric muted">
-<span id="gpa-retake-excluded">0</span>
+<span id="gpa-retake-excluded"><span class="sfu-skeleton-value sfu-skeleton-deferred" role="status" aria-label="Loading"><i class="sfu-rmp-skeleton-shape"></i></span></span>
 <small>retaken attempts excluded</small>
 </div>
 <div class="gpa-metric muted wide">
-<span id="gpa-ungraded-excluded">0</span>
+<span id="gpa-ungraded-excluded"><span class="sfu-skeleton-value sfu-skeleton-deferred" role="status" aria-label="Loading"><i class="sfu-rmp-skeleton-shape"></i></span></span>
 <small>ungraded / empty in-progress excluded</small>
 </div>
 </div>
 </section>
-<section aria-live="polite" class="semester-list" id="semester-list"></section>
+<section aria-live="polite" class="semester-list" id="semester-list">
+<div class="panel sfu-semester-placeholder sfu-skeleton-deferred" role="status" aria-label="Loading semesters">
+  <i class="sfu-rmp-skeleton-shape"></i>
+  <i class="sfu-rmp-skeleton-shape"></i>
+  <i class="sfu-rmp-skeleton-shape"></i>
+</div>
+</section>
 <footer>
 <div id="status" role="status">Ready.</div>
 <button class="ghost" id="close-page" type="button">Close tab</button>
