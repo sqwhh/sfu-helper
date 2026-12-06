@@ -6,7 +6,7 @@
     "dev": "node scripts/dev.cjs",
     "test": "node --test tests/*.test.cjs",
     "test:browser": "node --test tests/browser/*.test.cjs",
-    "test:e2e": "node --test tests/e2e/*.test.cjs",
+    "test:e2e": "node --test .github/tests/*.test.cjs",
     "test:all": "node tests/run-all.cjs"
   },
   "devDependencies": {

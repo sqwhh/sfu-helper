@@ -4,9 +4,8 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { test } = require('node:test');
 const { chromium } = require('playwright');
-const manifest = require('../../extension/manifest.json');
-
-const extensionPath = path.resolve(__dirname, '../../extension');
+const extensionPath = path.resolve(process.env.SFU_E2E_EXTENSION_DIR || path.join(__dirname, '../../extension'));
+const manifest = require(path.join(extensionPath, 'manifest.json'));
 const scheduleUrl = 'https://myschedule.erp.sfu.ca/sfu-helper-test';
 
 test('The installed extension adds room links and applies settings from its popup', { timeout: 30000 }, async t => {

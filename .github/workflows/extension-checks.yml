@@ -1,0 +1,38 @@
+name: Extension checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  chromium:
+    name: Test the packaged extension in Chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+      - name: Install Chromium for browser tests
+        run: |
+          npm install --prefix "$RUNNER_TEMP/sfu-checks" --no-save --ignore-scripts --no-audit --no-fund playwright@1.65.2
+          "$RUNNER_TEMP/sfu-checks/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Package the extension
+        working-directory: extension
+        run: zip -qr "$RUNNER_TEMP/sfu-helper.zip" .
+      - name: Load the package and run browser checks
+        run: |
+          unzip -q "$RUNNER_TEMP/sfu-helper.zip" -d "$RUNNER_TEMP/sfu-helper"
+          NODE_PATH="$RUNNER_TEMP/sfu-checks/node_modules" \
+          SFU_E2E_EXTENSION_DIR="$RUNNER_TEMP/sfu-helper" \
+          node --test .github/tests/*.test.cjs

@@ -1,0 +1,40 @@
+name: Chrome Web Store upload
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chrome-web-store
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    uses: ./.github/workflows/extension-checks.yml
+  upload:
+    if: vars.CWS_RELEASE_ENABLED == 'true'
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that the tag comes from main
+        run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
+      - name: Package the extension
+        working-directory: extension
+        run: zip -qr "$RUNNER_TEMP/sfu-helper.zip" .
+      - name: Upload the version to Chrome Web Store
+        env:
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          CWS_SUBMIT_FOR_REVIEW: ${{ vars.CWS_SUBMIT_FOR_REVIEW }}
+        run: python3 .github/scripts/upload-chrome-web-store.py "$RUNNER_TEMP/sfu-helper.zip"

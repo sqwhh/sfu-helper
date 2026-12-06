@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),{spawnSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results');fs.mkdirSync(out,{recursive:true});
-const suites = [['unit', 'tests'], ['browser', 'tests/browser'], ['e2e', 'tests/e2e']].map(([name, directory]) => [
+const suites = [['unit', 'tests'], ['browser', 'tests/browser'], ['e2e', '.github/tests']].map(([name, directory]) => [
   name,
   fs.readdirSync(path.join(root, directory)).filter(file => file.endsWith('.test.cjs')).sort()
     .map(file => path.join(directory, file)),
