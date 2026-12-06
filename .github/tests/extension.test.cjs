@@ -8,6 +8,11 @@ const extensionPath = path.resolve(process.env.SFU_E2E_EXTENSION_DIR || path.joi
 const manifest = require(path.join(extensionPath, 'manifest.json'));
 const scheduleUrl = 'https://myschedule.erp.sfu.ca/sfu-helper-test';
 
+test('The manifest description fits the Chrome Web Store limit', () => {
+  assert.equal(typeof manifest.description, 'string');
+  assert.ok([...manifest.description].length <= 132, 'The manifest description must be at most 132 characters');
+});
+
 test('The installed extension adds room links and applies settings from its popup', { timeout: 30000 }, async t => {
   const context = await chromium.launchPersistentContext('', {
     channel: 'chromium',
