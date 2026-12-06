@@ -1,0 +1,61 @@
+/* Reserve the final geometry immediately. Reveal only if the data is still pending. */
+.sfu-skeleton-deferred {
+  animation: sfu-skeleton-reveal 140ms ease-out 120ms backwards;
+}
+
+@keyframes sfu-skeleton-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.sfu-rmp-skeleton-shape,
+a[data-sfu-rmp-skeleton]::after {
+  --sfu-skeleton-base: #dfe5ed;
+  --sfu-skeleton-light: #f5f7fa;
+  background: linear-gradient(105deg, var(--sfu-skeleton-base) 32%,
+    var(--sfu-skeleton-light) 50%, var(--sfu-skeleton-base) 68%);
+  background-size: 240% 100%;
+  animation: sfu-rmp-shimmer 1.6s linear infinite;
+}
+
+:is([data-theme="dark"], html[data-sfu-helper-dark-reader="on"]) .sfu-rmp-skeleton-shape,
+:is([data-theme="dark"], html[data-sfu-helper-dark-reader="on"]) a[data-sfu-rmp-skeleton]::after {
+  --sfu-skeleton-base: #384254;
+  --sfu-skeleton-light: #536176;
+}
+
+.sfu-rmp-skeleton-shape {
+  display: block;
+  height: .85em;
+  width: 100%;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.sfu-skeleton-value {
+  display: inline-block;
+  width: min(100%, 5ch);
+  vertical-align: middle;
+}
+
+.sfu-skeleton-value .sfu-rmp-skeleton-shape { height: .8em; }
+#status .sfu-skeleton-value { width: min(100%, 18ch); }
+.gpa-metric .sfu-skeleton-value,
+.sfuh-stat .sfu-skeleton-value { width: 2ch; }
+.sfu-semester-placeholder { display: grid; gap: 14px; padding: 20px; }
+.sfu-semester-placeholder .sfu-rmp-skeleton-shape:first-child { width: 30%; height: 18px; }
+.sfu-semester-placeholder .sfu-rmp-skeleton-shape:last-child { width: 72%; }
+
+@keyframes sfu-rmp-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sfu-skeleton-deferred { animation-duration: 0s; }
+  .sfu-rmp-skeleton-shape,
+  a[data-sfu-rmp-skeleton]::after {
+    background: var(--sfu-skeleton-base);
+    animation: none;
+  }
+}

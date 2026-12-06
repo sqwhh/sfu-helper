@@ -210,6 +210,9 @@ function isSfuHelperHtmlDocument() {
     const RMP_PROFILE_MISSING_CACHE_MS = 6 * 60 * 60 * 1000;
     const RMP_COURSE_CACHE_MS = 7 * 24 * 60 * 60 * 1000;
     const RMP_LAZY_ROOT_MARGIN = "600px 0px";
+    const RMP_SKELETON_DELAY_MS = 120;
+    const RMP_DISPLAY_TIMEOUT_MS = 35000;
+    const RMP_RANKING_DISPLAY_TIMEOUT_MS = 60000;
     let rmpGraphqlRateLimitedUntil = 0;
     let rmpGraphqlNextAllowedAt = 0;
     let rmpGraphqlRateLimitLogged = false;
@@ -294,6 +297,24 @@ function isSfuHelperHtmlDocument() {
             }
             try { observer.observe(element); } catch { activate(); }
         }, 0);
+    }
+
+    async function withRmpSkeleton(element, request, timeout = RMP_DISPLAY_TIMEOUT_MS) {
+        element.setAttribute("aria-busy", "true");
+        const unavailable = Symbol();
+        const timer = window.setTimeout(() => {
+            if (element.isConnected) element.dataset.sfuRmpSkeleton = "true";
+        }, RMP_SKELETON_DELAY_MS);
+        try {
+            const result = await withTimeout(request, timeout, unavailable);
+            if (result === unavailable) throw new Error("RMP data unavailable");
+            return result;
+        } finally {
+            window.clearTimeout(timer);
+            element.removeAttribute("aria-busy");
+            delete element.dataset.sfuRmpSkeleton;
+            delete element.dataset.sfuRmpPlaceholder;
+        }
     }
 
     function setMemoryCache(key, value) {
@@ -1964,7 +1985,7 @@ function isSfuHelperHtmlDocument() {
         return promise;
     }
 
-    function requestGraphql(query, variables) {
+    function requestGraphql(query, variables, { inFlightOnly = false } = {}) {
         const operationName = getGraphqlOperationName(query);
         const variableSummary = summarizeGraphqlVariables(variables);
         const cacheKey = `POST:${query}:${JSON.stringify(variables)}`;
@@ -2050,7 +2071,9 @@ function isSfuHelperHtmlDocument() {
 
         setMemoryCache(cacheKey, promise);
         promise.then((response) => {
-            if (!response?.data || (Array.isArray(response.errors) && response.errors.length)) memoryCache.delete(cacheKey);
+            if (memoryCache.get(cacheKey) === promise && (inFlightOnly || !response?.data || response.errors?.length)) {
+                memoryCache.delete(cacheKey);
+            }
         }).catch(() => memoryCache.delete(cacheKey));
         return promise;
     }
@@ -2281,6 +2304,19 @@ function isSfuHelperHtmlDocument() {
         return best;
     }
 
+    const RMP_TEACHER_SEARCH_FIELDS = `
+        id
+        legacyId
+        firstName
+        lastName
+        avgRating
+        avgDifficulty
+        numRatings
+        department
+        school { id legacyId name }
+        teacherRatingTags { tagName tagCount }
+    `;
+
     function makeProfessorObject(raw) {
         const legacyId = raw.legacyId || raw.legacyID || raw.idLegacy || parseProfessorIdFromUrl(raw.profileUrl);
         const professorName = raw.professorName || [raw.firstName, raw.lastName].filter(Boolean).join(" ");
@@ -2304,6 +2340,11 @@ function isSfuHelperHtmlDocument() {
             rating,
             difficulty,
             numRatings,
+            topTags: (Array.isArray(raw.teacherRatingTags) ? raw.teacherRatingTags : [])
+                .map((tag) => ({ tagName: cleanText(tag?.tagName), tagCount: numberOrNull(tag?.tagCount) }))
+                .filter((tag) => tag.tagName && tag.tagCount > 0)
+                .sort((a, b) => b.tagCount - a.tagCount)
+                .slice(0, 3),
             department: raw.department || "",
             schoolName: raw.schoolName || raw.school?.name || "",
             school: raw.school || null,
@@ -2315,18 +2356,8 @@ function isSfuHelperHtmlDocument() {
         return (Array.isArray(edges) ? edges : []).map((edge) => {
             const node = edge?.node || {};
             return makeProfessorObject({
-                id: node.id,
-                legacyId: node.legacyId,
-                firstName: node.firstName,
-                lastName: node.lastName,
-                professorName: [node.firstName, node.lastName].filter(Boolean).join(" "),
-                avgRating: node.avgRating,
-                avgDifficulty: node.avgDifficulty,
-                numRatings: node.numRatings,
-                department: node.department,
-                schoolName: node.school?.name || school?.label || "",
-                school: node.school || null,
-                profileUrl: node.legacyId ? profileUrlFromLegacyId(node.legacyId) : ""
+                ...node,
+                schoolName: node.school?.name || school?.label || ""
             });
         });
     }
@@ -2345,17 +2376,7 @@ function isSfuHelperHtmlDocument() {
             fields.push(`
                     teacher${index}: teachers(query: { text: $text${index}, schoolID: $schoolID }) {
                         edges {
-                            node {
-                                id
-                                legacyId
-                                firstName
-                                lastName
-                                avgRating
-                                avgDifficulty
-                                numRatings
-                                department
-                                school { id legacyId name }
-                            }
+                            node { ${RMP_TEACHER_SEARCH_FIELDS} }
                         }
                     }`);
         });
@@ -2366,17 +2387,20 @@ function isSfuHelperHtmlDocument() {
                 }
             }
         `;
-        const response = await requestGraphql(query, variables);
+        const response = await requestGraphql(query, variables, { inFlightOnly: true });
         batch.forEach((entry, index) => {
-            const edges = response?.data?.newSearch?.[`teacher${index}`]?.edges || [];
-            output.set(entry.batchKey, professorsFromTeacherEdges(edges, school));
+            const edges = response?.data?.newSearch?.[`teacher${index}`]?.edges;
+            output.set(entry.batchKey, {
+                candidates: professorsFromTeacherEdges(edges, school),
+                complete: Array.isArray(edges) && !response.errors?.length
+            });
         });
 
         appendActionLog("rmp.search.graphqlBatch", {
             school: school?.label || "",
             schoolID: school?.globalId || "",
             requested: batch.length,
-            returned: Array.from(output.values()).reduce((sum, list) => sum + list.length, 0),
+            returned: Array.from(output.values()).reduce((sum, result) => sum + result.candidates.length, 0),
             queries: batch.map((entry) => entry.queryText).slice(0, RMP_PROFILE_BATCH_SIZE),
             errors: Array.isArray(response?.errors) ? response.errors.slice(0, 3).map((error) => cleanText(error?.message || error || "").slice(0, 240)) : []
         }, response && !response?.errors?.length ? "debug" : "warn", "rmp");
@@ -2396,22 +2420,13 @@ function isSfuHelperHtmlDocument() {
             }, "warn", "rmp");
         }
 
-        const candidatesByKey = new Map();
-        const unresolved = [];
-        chunk.forEach((entry) => {
-            const candidates = burnabyMap.get(entry.batchKey) || [];
-            candidatesByKey.set(entry.batchKey, candidates.slice());
-            if (!hasUsableProfessorMatch(entry.rawName, candidates)) unresolved.push(entry);
-        });
+        const unresolved = chunk.filter((entry) =>
+            !hasUsableProfessorMatch(entry.rawName, burnabyMap.get(entry.batchKey)?.candidates));
 
+        let surreyMap = new Map();
         if (unresolved.length && !isRmpGraphqlRateLimited()) {
             try {
-                const surreyMap = await searchProfessorsViaGraphqlBatch(unresolved, RMP_SCHOOLS[1]);
-                unresolved.forEach((entry) => {
-                    const current = candidatesByKey.get(entry.batchKey) || [];
-                    const extra = surreyMap.get(entry.batchKey) || [];
-                    candidatesByKey.set(entry.batchKey, current.concat(extra));
-                });
+                surreyMap = await searchProfessorsViaGraphqlBatch(unresolved, RMP_SCHOOLS[1]);
             } catch (error) {
                 appendActionLog("rmp.search.graphqlBatchException", {
                     school: RMP_SCHOOLS[1]?.label || "",
@@ -2421,7 +2436,14 @@ function isSfuHelperHtmlDocument() {
             }
         }
 
-        chunk.forEach((entry) => entry.resolve(candidatesByKey.get(entry.batchKey) || []));
+        chunk.forEach((entry) => {
+            const burnaby = burnabyMap.get(entry.batchKey);
+            const surrey = surreyMap.get(entry.batchKey);
+            entry.resolve({
+                candidates: [...(burnaby?.candidates || []), ...(surrey?.candidates || [])],
+                complete: Boolean(burnaby?.complete && surrey?.complete)
+            });
+        });
     }
 
     function flushProfessorSearchBatch() {
@@ -2434,7 +2456,7 @@ function isSfuHelperHtmlDocument() {
             .sort((a, b) => (Number(b.priority) || 0) - (Number(a.priority) || 0));
         for (let index = 0; index < queued.length; index += RMP_PROFILE_BATCH_SIZE) {
             const chunk = queued.slice(index, index + RMP_PROFILE_BATCH_SIZE);
-            processProfessorSearchBatchChunk(chunk).catch(() => chunk.forEach((entry) => entry.resolve([])));
+            processProfessorSearchBatchChunk(chunk).catch(() => chunk.forEach((entry) => entry.resolve({ candidates: [], complete: false })));
         }
     }
 
@@ -2458,85 +2480,13 @@ function isSfuHelperHtmlDocument() {
         return promise;
     }
 
-    async function searchProfessorViaGraphql(queryText, school = RMP_SCHOOLS[0]) {
-        // RMP changed the newSearch schema behavior before; this shape matches the public wrapper query
-        // and gives much better diagnostics than the old TeacherSearchQuery wrapper.
-        const query = `
-            query NewSearchTeachersQuery($text: String!, $schoolID: ID!) {
-                newSearch {
-                    teachers(query: { text: $text, schoolID: $schoolID }) {
-                        edges {
-                            node {
-                                id
-                                legacyId
-                                firstName
-                                lastName
-                                avgRating
-                                avgDifficulty
-                                numRatings
-                                department
-                                school { id legacyId name }
-                            }
-                        }
-                    }
-                }
-            }
-        `;
-
-        const variables = {
-            text: queryText,
-            schoolID: school?.globalId || SCHOOL_GLOBAL_ID
-        };
-
-        const response = await requestGraphql(query, variables);
-        const edges = response?.data?.newSearch?.teachers?.edges || [];
-        const professors = edges.map((edge) => {
-            const node = edge.node || {};
-            return makeProfessorObject({
-                id: node.id,
-                legacyId: node.legacyId,
-                firstName: node.firstName,
-                lastName: node.lastName,
-                professorName: [node.firstName, node.lastName].filter(Boolean).join(" "),
-                avgRating: node.avgRating,
-                avgDifficulty: node.avgDifficulty,
-                numRatings: node.numRatings,
-                department: node.department,
-                schoolName: node.school?.name || school?.label || "",
-                school: node.school || null,
-                profileUrl: node.legacyId ? profileUrlFromLegacyId(node.legacyId) : ""
-            });
-        });
-
-        appendActionLog("rmp.search.graphql", {
-            query: queryText,
-            school: school?.label || "",
-            schoolID: school?.globalId || "",
-            count: professors.length,
-            errors: Array.isArray(response?.errors) ? response.errors.slice(0, 3).map((error) => cleanText(error?.message || error || "").slice(0, 240)) : [],
-            sample: summarizeCandidateList(professors, queryText, 5)
-        }, response && !response?.errors?.length ? "debug" : "warn", "rmp");
-
-        return professors;
-    }
-
     async function searchProfessorViaAutocomplete(queryText) {
         const query = `
             query AutocompleteSearchQuery($query: String!) {
                 autocomplete(query: $query) {
                     teachers {
                         edges {
-                            node {
-                                id
-                                legacyId
-                                firstName
-                                lastName
-                                avgRating
-                                avgDifficulty
-                                numRatings
-                                department
-                                school { id legacyId name }
-                            }
+                            node { ${RMP_TEACHER_SEARCH_FIELDS} }
                         }
                     }
                 }
@@ -2546,24 +2496,7 @@ function isSfuHelperHtmlDocument() {
         const edges = response?.data?.autocomplete?.teachers?.edges || [];
         const allowedIds = new Set(RMP_SCHOOLS.map((school) => String(school.globalId)));
         const allowedLegacyIds = new Set(RMP_SCHOOLS.map((school) => String(school.id)));
-        const professors = edges.map((edge) => {
-            const node = edge.node || {};
-            const school = node.school || {};
-            return makeProfessorObject({
-                id: node.id,
-                legacyId: node.legacyId,
-                firstName: node.firstName,
-                lastName: node.lastName,
-                professorName: [node.firstName, node.lastName].filter(Boolean).join(" "),
-                avgRating: node.avgRating,
-                avgDifficulty: node.avgDifficulty,
-                numRatings: node.numRatings,
-                department: node.department,
-                schoolName: school.name || "",
-                school,
-                profileUrl: node.legacyId ? profileUrlFromLegacyId(node.legacyId) : ""
-            });
-        }).filter((professor) => {
+        const professors = professorsFromTeacherEdges(edges, null).filter((professor) => {
             const school = professor.school || {};
             const name = normalizeForTokens(professor.schoolName || school.name || "");
             return allowedIds.has(String(school.id || ""))
@@ -2690,7 +2623,10 @@ function isSfuHelperHtmlDocument() {
             const key = candidate.profileUrl || candidate.legacyId || normalizeForTokens(candidate.professorName);
             if (!key) continue;
             if (candidate.profileUrl || candidate.legacyId) {
-                byProfile.set(key, candidate);
+                const previous = byProfile.get(key);
+                byProfile.set(key, previous?.topTags?.length && !candidate.topTags?.length
+                    ? { ...candidate, topTags: previous.topTags }
+                    : candidate);
             } else {
                 byName.set(key, candidate);
             }
@@ -2721,13 +2657,16 @@ function isSfuHelperHtmlDocument() {
     async function collectProfessorCandidatesSequentially(rawName, searchQueries, options = {}) {
         const candidates = [];
         const limitedQueries = searchQueries.slice(0, 2);
+        let complete = limitedQueries.length > 0;
 
         for (const queryText of limitedQueries) {
-            if (isRmpGraphqlRateLimited()) return candidates;
+            if (isRmpGraphqlRateLimited()) return { candidates, complete: false };
             try {
                 const result = await enqueueProfessorSearchBatch(rawName, queryText, options);
-                if (Array.isArray(result) && result.length) candidates.push(...result);
+                candidates.push(...result.candidates);
+                complete = complete && result.complete;
             } catch (error) {
+                complete = false;
                 appendActionLog("rmp.professor.graphqlStepException", {
                     raw: rawName,
                     query: queryText,
@@ -2735,19 +2674,19 @@ function isSfuHelperHtmlDocument() {
                     error: String(error && error.message ? error.message : error)
                 }, "warn", "rmp");
             }
-            if (hasUsableProfessorMatch(rawName, candidates)) return candidates;
+            if (hasUsableProfessorMatch(rawName, candidates)) break;
         }
 
-        return candidates;
+        return { candidates, complete };
     }
 
     async function findBestProfessor(rawName, requestOptions = {}) {
 
         const cacheKey = `professor-v9:${normalizeForTokens(rawName)}`;
         const cached = cacheGet(cacheKey);
-        if (cached?.id || cached?.legacyId) {
+        if (cached?.id || cached?.legacyId || cached?.confirmedMissing) {
             appendActionLog("rmp.professor.cacheHit", { raw: rawName, cacheKey }, "debug", "rmp");
-            return cached;
+            return cached.confirmedMissing ? null : cached;
         }
 
         const promiseKey = `promise:${cacheKey}`;
@@ -2758,10 +2697,9 @@ function isSfuHelperHtmlDocument() {
 
         const promise = (async () => {
             const sharedCached = await sharedCacheGet(cacheKey);
-            if (sharedCached?.id || sharedCached?.legacyId) {
-                cacheSet(cacheKey, sharedCached);
+            if (sharedCached?.id || sharedCached?.legacyId || sharedCached?.confirmedMissing) {
                 appendActionLog("rmp.professor.sharedCacheHit", { raw: rawName, cacheKey }, "debug", "rmp");
-                return sharedCached;
+                return sharedCached.confirmedMissing ? null : sharedCached;
             }
 
             const searchQueries = unique([
@@ -2777,10 +2715,13 @@ function isSfuHelperHtmlDocument() {
                 schools: RMP_SCHOOLS.map((school) => `${school.label} (${school.id})`)
             }, "info", "rmp");
 
-            let candidates = [];
+            const candidates = [];
+            let searchComplete = false;
 
             try {
-                candidates.push(...await collectProfessorCandidatesSequentially(rawName, searchQueries, requestOptions));
+                const result = await collectProfessorCandidatesSequentially(rawName, searchQueries, requestOptions);
+                candidates.push(...result.candidates);
+                searchComplete = result.complete;
                 appendActionLog("rmp.professor.graphqlComplete", {
                     raw: rawName,
                     resultSets: Math.min(searchQueries.length, 2),
@@ -2873,6 +2814,12 @@ function isSfuHelperHtmlDocument() {
                     candidates: selected.uniqueCandidates?.length || 0,
                     candidateSample: summarizeCandidateList(selected.uniqueCandidates || candidates, rawName, 12)
                 }, "warn", "rmp");
+                // Only the scoped GraphQL searches can confirm a miss for both campuses.
+                if (searchComplete && !isRmpGraphqlRateLimited()) {
+                    const miss = { confirmedMissing: true };
+                    cacheSet(cacheKey, miss);
+                    await sharedCacheSet(cacheKey, miss);
+                }
                 return null;
             }
 
@@ -2892,9 +2839,10 @@ function isSfuHelperHtmlDocument() {
         })();
 
         setMemoryCache(promiseKey, promise);
-        promise.then((best) => {
-            if (!best) memoryCache.delete(promiseKey);
-        }).catch(() => memoryCache.delete(promiseKey));
+        const release = () => {
+            if (memoryCache.get(promiseKey) === promise) memoryCache.delete(promiseKey);
+        };
+        promise.then(release, release);
         return promise;
     }
 
@@ -4992,14 +4940,12 @@ function isSfuHelperHtmlDocument() {
         button.rel = "noopener noreferrer";
         button.title = "Open this professor on Rate My Professors";
 
-        runRmpTaskWhenNearViewport(button, () =>
-            resolveInstructorSearchName(rawName, options.courseCode || "")
-                .then((searchName) => findBestProfessor(searchName, { priority: Number(options.rmpPriority) || 0 }))
-                .then((professor) => {
-                    if (professor?.profileUrl) button.href = professor.profileUrl;
-                    if (professor?.professorName) button.title = `Open ${professor.professorName} on Rate My Professors`;
-                }),
-        { eager: Boolean(options.eagerRmp) });
+        runRmpTaskWhenNearViewport(button, async () => {
+            const professor = await withRmpSkeleton(button, resolveInstructorSearchName(rawName, options.courseCode || "")
+                .then((searchName) => findBestProfessor(searchName, { priority: Number(options.rmpPriority) || 0 })));
+            if (professor?.profileUrl) button.href = professor.profileUrl;
+            if (professor?.professorName) button.title = `Open ${professor.professorName} on Rate My Professors`;
+        }, { eager: Boolean(options.eagerRmp) });
 
         return button;
     }
@@ -5022,20 +4968,35 @@ function isSfuHelperHtmlDocument() {
         return lines.join("\n");
     }
 
+    function appendProfessorTopTags(container, topTags) {
+        if (!container || !Array.isArray(topTags) || !topTags.length) return;
+        const tags = document.createElement("span");
+        tags.className = "sfu-rmp-top-tags";
+        for (const { tagName, tagCount } of topTags.slice(0, 3)) {
+            const tag = document.createElement("span");
+            tag.className = "sfu-rmp-top-tag";
+            tag.textContent = tagName;
+            tag.title = `${tagName} · ${tagCount} on Rate My Professors`;
+            tags.appendChild(tag);
+        }
+        container.appendChild(tags);
+    }
+
     function createRatingBadge(rawName, courseCode, options = {}) {
         const compact = Boolean(options.compact);
         const baseClass = `sfu-rmp-rating-badge${compact ? " compact" : ""}`;
         const badge = document.createElement("a");
         badge.className = `${baseClass} loading`;
-        lockHelperPillPaint(badge);
-        badge.textContent = compact ? "…" : "RMP...";
+        badge.dataset.sfuRmpPlaceholder = "true";
+        badge.dataset.sfuRmpRequestedScope = loadSettings().ratingScope;
+        badge.setAttribute("aria-label", "Open Rate My Professors search");
         badge.href = getSearchUrl(rawName);
         badge.target = "_blank";
         badge.rel = "noopener noreferrer";
 
-        runRmpTaskWhenNearViewport(badge, () => getProfessorDisplayData(rawName, courseCode, null, {
+        runRmpTaskWhenNearViewport(badge, () => withRmpSkeleton(badge, getProfessorDisplayData(rawName, courseCode, null, {
             priority: Number(options.rmpPriority) || 0
-        }).then((data) => {
+        })).then((data) => {
             const professor = data.professor || {};
             const targetUrl = professor.profileUrl || getSearchUrl(rawName);
             badge.href = targetUrl;
@@ -5080,8 +5041,9 @@ function isSfuHelperHtmlDocument() {
             lockHelperPillPaint(badge);
         }).catch(() => {
             badge.className = `${baseClass} missing`;
-            badge.textContent = compact ? "RMP" : "RMP";
+            badge.textContent = "RMP";
             badge.title = `Could not load RMP data for ${rawName}.`;
+            badge.setAttribute("aria-label", `Could not load RMP data for ${rawName}. Open Rate My Professors search.`);
             lockHelperPillPaint(badge);
         }), { eager: Boolean(options.eagerRmp) });
 
@@ -5276,8 +5238,8 @@ function isSfuHelperHtmlDocument() {
         const baseClass = `sfu-rmp-score-pill${options.compact ? " compact" : ""}`;
         const pill = document.createElement("a");
         pill.className = `${baseClass} unknown`;
-        lockHelperPillPaint(pill);
-        pill.textContent = options.compact ? "…" : "...";
+        pill.dataset.sfuRmpPlaceholder = "true";
+        pill.setAttribute("aria-label", "Open Rate My Professors search");
         pill.href = getSearchUrl(rawName);
         pill.target = "_blank";
         pill.rel = "noopener noreferrer";
@@ -5286,9 +5248,9 @@ function isSfuHelperHtmlDocument() {
         pill.dataset.sfuRmpRawName = rawName;
         pill.dataset.sfuRmpCourseCode = normalizeCourseCode(courseCode) || courseCode || "";
 
-        runRmpTaskWhenNearViewport(pill, () => getProfessorDisplayData(rawName, courseCode, null, {
+        runRmpTaskWhenNearViewport(pill, () => withRmpSkeleton(pill, getProfessorDisplayData(rawName, courseCode, null, {
             priority: Number(options.rmpPriority) || 0
-        }).then((data) => {
+        })).then((data) => {
             const professor = data.professor || {};
             const targetUrl = professor.profileUrl || getSearchUrl(rawName);
             const matchedName = professor.professorName || rawName;
@@ -6496,7 +6458,7 @@ ${highlightTitle}`
             const sharedCached = await sharedCacheGet(cacheKey);
             const cached = chooseRicherCourseRankingCache(localCached, sharedCached);
             if (cached && Array.isArray(cached.professors)) {
-                cacheSet(cacheKey, cached);
+                if (cached !== localCached) cacheSet(cacheKey, cached);
                 appendActionLog("courseRanking.loaded", {
                     course: getDisplayCourseCode(normalized),
                     scope: rankingScope,
@@ -6563,6 +6525,7 @@ ${highlightTitle}`
                     rating: rankData.rating,
                     difficulty: rankData.difficulty,
                     count: rankData.count || 0,
+                    topTags: professor.topTags || [],
                     dataScope: rankData.scope,
                     requestedRankScope: rankingScope,
                     fallbackFromCourse: Boolean(rankData.fallbackFromCourse),
@@ -6871,6 +6834,29 @@ ${highlightTitle}`
         courseHoverState.closeTimer = window.setTimeout(hideCourseHoverCard, 180);
     }
 
+    function skeletonShapes(count = 1, className = "") {
+        return `<i class="sfu-rmp-skeleton-shape ${className}" aria-hidden="true"></i>`.repeat(count);
+    }
+
+    function professorSkeleton(name = "", showTags = false) {
+        return `
+            <div class="sfu-course-hover-prof-row" aria-hidden="true">
+                ${skeletonShapes(1, "sfu-course-hover-score")}
+                <div class="sfu-course-hover-prof-info">
+                    ${name ? `<span class="sfu-course-hover-prof-name">${escapeHtml(name)}</span>` : skeletonShapes(1, "sfu-rmp-skeleton-name")}
+                    ${skeletonShapes(1, "sfu-rmp-skeleton-metrics")}
+                    ${skeletonShapes(1, "sfu-rmp-skeleton-source")}
+                    ${showTags ? `<span class="sfu-rmp-top-tags">${skeletonShapes(3)}</span>` : ""}
+                </div>
+            </div>`;
+    }
+
+    function prerequisitePlaceholder() {
+        return `<div class="sfu-prerequisite-summary" data-sfu-prerequisite-summary>
+            <div class="sfu-rmp-skeleton-lines sfu-skeleton-deferred" role="status" aria-label="Checking prerequisites">${skeletonShapes(3)}</div>
+        </div>`;
+    }
+
     function renderCourseHoverLoading(card, courseCode) {
         const pretty = getDisplayCourseCode(courseCode);
         const instructorCacheKey = `coursys-course-instructors-v21-unassigned-history:${normalizeCourseCode(courseCode)}`;
@@ -6878,29 +6864,39 @@ ${highlightTitle}`
         const quickInstructors = Array.isArray(cachedInstructors) && cachedInstructors.length
             ? cachedInstructors
             : collectVisibleCourseOfferings(courseCode);
-        const quickNames = unique((quickInstructors || []).map((item) => item.displayName || item.name).filter(Boolean)).slice(0, 12);
-        const preview = quickNames.length ? `
-            <div class="sfu-course-preview-panel">
-                <div class="sfu-course-preview-head">
-                    <strong>Professors found</strong>
-                    <span>${escapeHtml(quickNames.length)} shown while scores load</span>
-                </div>
-                <div class="sfu-course-preview-list">${quickNames.map((name) => `<span class="sfu-course-preview-chip">${escapeHtml(name)}</span>`).join("")}</div>
-                <div class="sfu-course-preview-loading">Loading RMP scores and full CourSys history</div>
-            </div>
-        ` : `<div class="sfu-course-hover-loading"><span aria-hidden="true"></span> Loading professor history and ratings</div>`;
+        const assigned = courseHoverState.currentInstructorNames;
+        const quickNames = unique((quickInstructors || []).map((item) => item.displayName || item.name).filter(Boolean))
+            .filter((name) => !isCurrentCourseRankingInstructor({ name })).slice(0, 10);
+        const previewNames = quickNames.length ? quickNames : ["", "", ""];
+        const previewSection = (names) => `
+            <div class="sfu-course-hover-section">
+                ${skeletonShapes(1, "sfu-rmp-skeleton-heading")}
+                ${names.map((name) => professorSkeleton(name)).join("")}
+            </div>`;
+        const current = assigned.length ? `<div class="sfu-course-hover-section current-section">
+            <div class="sfu-course-hover-section-title current">Current section ${assigned.length > 1 ? "instructors" : "instructor"}</div>
+            ${assigned.map((name) => professorSkeleton(name, true)).join("")}
+        </div>` : "";
         card.innerHTML = `
             <div class="sfu-course-hover-header">
                 <div class="sfu-course-hover-heading">
                     <div class="sfu-course-hover-kicker">Course ranking</div>
                     <div class="sfu-course-hover-title">${escapeHtml(pretty)}</div>
-                    <div class="sfu-prerequisite-summary" data-sfu-prerequisite-summary>Checking prerequisites…</div>
                 </div>
                 <button type="button" class="sfu-course-hover-close" data-sfu-course-card-close aria-label="Close course ranking">×</button>
             </div>
-            ${preview}
+            ${prerequisitePlaceholder()}
+            <div class="sfu-rmp-ranking-skeleton" data-sfu-rmp-placeholder="true" role="group" aria-label="Loading professor history and ratings">
+                ${current}
+                <div class="sfu-rmp-skeleton-toolbar">${skeletonShapes(3)}</div>
+                <div class="sfu-course-hover-sections">
+                    ${previewSection(previewNames.slice(0, 5))}
+                    ${previewNames.length > 5 ? previewSection(previewNames.slice(5)) : ""}
+                </div>
+            </div>
         `;
         updateCoursePrerequisiteSummary(card, normalizeCourseCode(courseCode));
+        return card.querySelector(".sfu-rmp-ranking-skeleton");
     }
 
     function numberSortValue(value, fallback = 0) {
@@ -7166,7 +7162,14 @@ ${highlightTitle}`
             try {
                 const settings = loadSettings();
                 if (!target.isConnected || !settings.helperEnabled || !settings.courseHoverEnabled || !isRmpEnabledForCurrentPage()) return;
-                const result = await loadInlineInstructorHistory(normalized);
+                const placeholder = document.createElement("span");
+                placeholder.className = "sfu-instructor-prediction sfu-rmp-prediction-placeholder";
+                placeholder.dataset.sfuRmpPlaceholder = "true";
+                placeholder.innerHTML = skeletonShapes(2);
+                placeholder.setAttribute("aria-label", "Estimating instructor");
+                target.appendChild(placeholder);
+                const result = await withRmpSkeleton(placeholder, loadInlineInstructorHistory(normalized))
+                    .finally(() => placeholder.remove());
                 const freshContext = getCourseRankingSectionContext(target);
                 const freshCourse = target.closest(".course_box")
                     ? getCourseCodeFromMyScheduleBox(target.closest(".course_box"))
@@ -7232,7 +7235,8 @@ ${highlightTitle}`
         rankBadge.className = `sfu-course-hover-rank-badge ${rowKind}`;
         rankBadge.textContent = isBest ? `Top ${rank}` : isWorst ? `Bottom ${rank}` : `#${rank}`;
 
-        titleLine.append(name, rankBadge);
+        titleLine.append(name);
+        if (kind !== "Current") titleLine.append(rankBadge);
 
         const meta = document.createElement("span");
         meta.className = "sfu-course-hover-prof-meta";
@@ -7241,13 +7245,15 @@ ${highlightTitle}`
         const ratingText = Number.isFinite(Number(item.rating)) && Number(item.rating) > 0
             ? `★${formatNumber(item.rating)} D${formatNumber(item.difficulty)}`
             : "RMP rating unavailable";
-        meta.textContent = `${ratingText} · ${formatReviewCountCompact(item.count)} · ${formatCourseTeachingCountCompact(item.offerings)}`;
+        meta.textContent = `${ratingText} · ${formatReviewCountCompact(item.count)}`;
+        if (item.offerings != null) meta.textContent += ` · ${formatCourseTeachingCountCompact(item.offerings)}`;
 
         const source = document.createElement("span");
         source.className = "sfu-course-hover-source-badge";
         source.textContent = scopeText || "RMP data";
 
         info.append(titleLine, meta, source);
+        if (kind === "Current") appendProfessorTopTags(info, item.topTags);
         row.append(score, info);
         const label = isBest ? "Best" : isWorst ? "Worst" : "Ranked";
         const currentLabel = isCurrentInstructor ? "\nCurrent instructor for the opened section." : "";
@@ -7284,10 +7290,12 @@ CourSys history: ${teachingText}${currentLabel}`;
 
     async function getCourseDiggersStats(courseCode) {
         const normalized = normalizeCourseCode(courseCode);
-        const url = getKnownCourseDiggersUrl(normalized);
-        if (!normalized || !url || !window.SFUCourseInsights?.parseCourseDiggersStats) return null;
+        const id = getCourseDiggersIndexedId(normalized);
+        const insights = window.SFUCourseInsights;
+        if (!normalized || !id || !insights?.parseCourseDiggersStats) return null;
 
-        const cacheKey = `coursediggers-stats-v1:${normalized}`;
+        const url = getCourseDiggersShowUrlFromId(id);
+        const cacheKey = `coursediggers-stats-v2:${normalized}`;
         const maxAge = 24 * 60 * 60 * 1000;
         const localCached = cacheGet(cacheKey);
         if (localCached?.stats && Date.now() - Number(localCached.fetchedAt || 0) < maxAge) return localCached.stats;
@@ -7297,13 +7305,43 @@ CourSys history: ${teachingText}${currentLabel}`;
             return sharedCached.stats;
         }
 
-        const html = await requestText(url);
-        const stats = window.SFUCourseInsights.parseCourseDiggersStats(html);
-        if (!stats) return null;
+        const [html, gradeData] = await Promise.all([
+            requestText(url),
+            requestJsonNoMemoryCache(getCourseDiggersDataUrlFromId(id))
+        ]);
+        const metrics = insights.parseCourseDiggersStats(html);
+        const distribution = insights.parseCourseDiggersDistribution(gradeData, normalized);
+        if (!metrics && !distribution) return null;
+        const stats = { ...metrics, distribution };
+        if (!gradeData) return stats;
         const payload = { stats, fetchedAt: Date.now(), url };
         cacheSet(cacheKey, payload);
         sharedCacheSet(cacheKey, payload).catch(() => {});
         return stats;
+    }
+
+    function renderCourseDiggersDistribution(distribution) {
+        if (!distribution) return "";
+        const { grades, total } = distribution;
+        const maxCount = Math.max(...grades.map(({ count }) => count));
+        const format = new Intl.NumberFormat("en-CA", { maximumFractionDigits: 1 });
+        return `
+            <div class="sfu-cd-distribution">
+                <div class="sfu-cd-distribution-head">
+                    <strong>Grade distribution</strong>
+                    <span>${format.format(total)} recorded grades</span>
+                </div>
+                <ul aria-label="Grade distribution" style="--sfu-cd-grade-columns:${grades.length}">
+                    ${grades.map(({ grade, count }) => {
+                        const percent = count / total * 100;
+                        return `<li title="${escapeHtml(grade)} · ${format.format(count)} grades (${format.format(percent)}%)">
+                            <span class="sfu-cd-grade-label">${escapeHtml(grade)}</span>
+                            <span class="sfu-cd-grade-track" aria-hidden="true"><span style="height:${count / maxCount * 100}%"></span></span>
+                            <span class="sfu-cd-grade-percent">${format.format(percent)}%</span>
+                        </li>`;
+                    }).join("")}
+                </ul>
+            </div>`;
     }
 
     function updateCourseDiggersStatsSection(card, courseCode, stats) {
@@ -7343,7 +7381,7 @@ CourSys history: ${teachingText}${currentLabel}`;
             [stats.digPercent, "Would take", "%"],
             [stats.averageGrade, "Average grade", "%"],
             [stats.failRate, "Fail rate", "%"]
-        ].filter(([value]) => value !== null && Number.isFinite(Number(value)));
+        ].filter(([value]) => value != null && Number.isFinite(Number(value)));
 
         slot.innerHTML = `
             <div class="sfu-course-insight-head">
@@ -7353,9 +7391,10 @@ CourSys history: ${teachingText}${currentLabel}`;
                 </div>
                 ${action}
             </div>
-            <div class="sfu-course-insight-grid">
+            ${metrics.length ? `<div class="sfu-course-insight-grid">
                 ${metrics.map(([value, label, suffix]) => `<div class="sfu-course-insight-card"><strong>${escapeHtml(formatNumber(value))}${suffix}</strong><span>${escapeHtml(label)}</span></div>`).join("")}
-            </div>
+            </div>` : ""}
+            ${renderCourseDiggersDistribution(stats.distribution)}
         `;
     }
 
@@ -7372,7 +7411,9 @@ CourSys history: ${teachingText}${currentLabel}`;
                         <strong>CourseDiggers</strong>
                         <span class="sfu-course-insight-source">Student course data</span>
                     </div>
-                    <span class="sfu-course-insight-loading" role="status">Loading…</span>
+                </div>
+                <div class="sfu-course-insight-grid sfu-skeleton-deferred" role="status" aria-label="Loading CourseDiggers statistics">
+                    ${`<div class="sfu-course-insight-card">${skeletonShapes(2)}</div>`.repeat(5)}
                 </div>
             `;
         } else {
@@ -7747,6 +7788,50 @@ CourSys history: ${teachingText}${currentLabel}`;
         if (button.matches(":focus-visible")) list.querySelector("input").focus({ preventScroll: true });
     }
 
+    function appendCurrentInstructor(section, name, item, courseCode) {
+        const row = createCourseHoverProfessorRow(item || { name }, 0, "Current");
+        if (Array.isArray(item?.topTags)) {
+            section.appendChild(row);
+            return;
+        }
+
+        // Keep known metrics visible while an older ranking catches up with the profile.
+        const pending = document.createElement("div");
+        pending.dataset.sfuRmpPlaceholder = "true";
+        if (item) {
+            pending.className = "sfu-rmp-top-tags";
+            pending.innerHTML = skeletonShapes(3);
+            row.querySelector(".sfu-course-hover-prof-info").appendChild(pending);
+            section.appendChild(row);
+        } else {
+            pending.innerHTML = professorSkeleton(name, true);
+            section.appendChild(pending);
+        }
+
+        const request = getProfessorDisplayData(name, courseCode, "overall", { priority: 10 });
+        withRmpSkeleton(pending, request).catch(() => null).then((data) => {
+            if (!pending.isConnected) return;
+            if (item) {
+                pending.remove();
+                appendProfessorTopTags(row.querySelector(".sfu-course-hover-prof-info"), data?.professor?.topTags);
+            } else if (data?.professor) {
+                pending.replaceWith(createCourseHoverProfessorRow({
+                    name,
+                    profileUrl: data.professor.profileUrl,
+                    topTags: data.professor.topTags,
+                    score: scoreFromData(data),
+                    rating: data.rating,
+                    difficulty: data.difficulty,
+                    count: data.count,
+                    dataLabel: getCourseDataLabel(data)
+                }, 0, "Current"));
+            } else {
+                pending.replaceWith(row);
+            }
+            if (!courseHoverState.card.hidden) positionCourseHoverCard(courseHoverState.target, courseHoverState.card);
+        });
+    }
+
     function renderCourseHoverRanking(card, courseCode, ranking) {
         const settings = loadSettings();
         const limit = 5;
@@ -7795,27 +7880,24 @@ CourSys history: ${teachingText}${currentLabel}`;
             return element;
         }
         const prerequisites = section("prerequisites");
-        prerequisites.innerHTML = '<div class="sfu-prerequisite-summary" data-sfu-prerequisite-summary>Checking prerequisites…</div>';
+        prerequisites.innerHTML = prerequisitePlaceholder();
         updateCoursePrerequisiteSummary(card, normalized);
         const editButton = header.querySelector(".sfu-course-layout-edit");
         editButton.addEventListener("click", () => openCourseCardLayoutEditor(editButton, body));
 
-        const currentItems = professors.filter((item) => isCurrentCourseRankingInstructor(item));
-        const currentItemsOutsideSummary = currentItems.filter((item) => !best.includes(item) && !worst.includes(item));
-        if (professors.length && courseHoverState.currentInstructorNames.length && (!currentItems.length || currentItemsOutsideSummary.length)) {
+        const currentNames = courseHoverState.currentInstructorNames;
+        if (currentNames.length) {
             const currentSection = document.createElement("div");
             currentSection.className = "sfu-course-hover-section current-section";
-            const visibleCurrentItems = currentItemsOutsideSummary.length ? currentItemsOutsideSummary : currentItems;
-            currentSection.innerHTML = `<div class="sfu-course-hover-section-title current">Current section${courseHoverState.currentInstructorNames.length > 1 ? " instructors" : " instructor"}</div>`;
-            if (visibleCurrentItems.length) {
-                visibleCurrentItems.forEach((item, index) => currentSection.appendChild(createCourseHoverProfessorRow(item, index + 1, "Current")));
-            } else {
-                const currentNames = document.createElement("div");
-                currentNames.className = "sfu-course-hover-current-unranked";
-                currentNames.textContent = `${courseHoverState.currentInstructorNames.join(", ")} · no reliable RMP ranking found`;
-                currentSection.appendChild(currentNames);
-            }
+            currentSection.innerHTML = `<div class="sfu-course-hover-section-title current">Current section${currentNames.length > 1 ? " instructors" : " instructor"}</div>`;
             section("current").appendChild(currentSection);
+            const shown = new Set();
+            for (const name of currentNames) {
+                const item = professors.find((entry) => rankedProfessorMatchesName(name, entry));
+                if (shown.has(item || name)) continue;
+                shown.add(item || name);
+                appendCurrentInstructor(currentSection, name, item, normalized);
+            }
         }
 
         const rankings = section("rankings");
@@ -7971,7 +8053,7 @@ CourSys history: ${teachingText}${currentLabel}`;
         courseHoverState.currentCourseCode = normalized;
         courseHoverState.currentInstructorNames = getCourseRankingCurrentInstructorNames(target, normalized);
         courseHoverState.ranking = null;
-        renderCourseHoverLoading(card, normalized);
+        const loading = renderCourseHoverLoading(card, normalized);
         card.scrollTop = 0;
         applyTheme();
         positionCourseHoverCard(target, card);
@@ -7979,11 +8061,11 @@ CourSys history: ${teachingText}${currentLabel}`;
         appendActionLog("courseRanking.open", { course: getDisplayCourseCode(normalized), scope: settings.courseRankScope });
 
         try {
-            const courseDiggersPromise = getCourseDiggersStats(normalized).catch(() => null);
-            const [ranking, layout] = await Promise.all([
+            const courseDiggersPromise = withTimeout(getCourseDiggersStats(normalized), 15000, null);
+            const [ranking, layout] = await withRmpSkeleton(loading, Promise.all([
                 getCourseProfessorRankings(normalized, { highPriority: true }),
                 loadCourseCardLayout()
-            ]);
+            ]), RMP_RANKING_DISPLAY_TIMEOUT_MS);
             if (courseHoverState.requestId !== requestId || courseHoverState.currentCourseCode !== normalized || courseHoverState.target !== target) return;
             courseHoverState.ranking = ranking;
             courseHoverState.layout = layout;
@@ -8003,7 +8085,7 @@ CourSys history: ${teachingText}${currentLabel}`;
                     <div class="sfu-course-hover-heading">
                         <div class="sfu-course-hover-kicker">Course ranking</div>
                         <div class="sfu-course-hover-title">${escapeHtml(getDisplayCourseCode(normalized))}</div>
-                        <div class="sfu-prerequisite-summary" data-sfu-prerequisite-summary>Checking prerequisites…</div>
+                        ${prerequisitePlaceholder()}
                         <div class="sfu-course-hover-subtitle">Could not load CourSys/RMP rankings.</div>
                     </div>
                     <button type="button" class="sfu-course-hover-close" data-sfu-course-card-close aria-label="Close course ranking">×</button>
@@ -8096,7 +8178,7 @@ CourSys history: ${teachingText}${currentLabel}`;
     async function updateCoursePrerequisiteSummary(card, course) {
         const slot=card.querySelector('[data-sfu-prerequisite-summary]');
         if (!slot) return;
-        const data=await getCoursePrerequisites(course, courseHoverState.target);
+        const data = await withTimeout(getCoursePrerequisites(course, courseHoverState.target), 20000, { text: "", url: "" });
         if (!slot.isConnected || courseHoverState.currentCourseCode!==course) return;
         const result=window.SFUPrerequisites.evaluate(data.text,loadSettings());
         slot.dataset.state=result.state;
@@ -12134,24 +12216,6 @@ CourSys history: ${teachingText}${currentLabel}`;
                 border-color: #b8cde8;
             }
 
-            .sfu-course-hover-loading {
-                display: flex;
-                align-items: center;
-                gap: 8px;
-                color: #475467;
-                font-size: 12px;
-                font-weight: 700;
-            }
-
-            .sfu-course-hover-loading span {
-                width: 13px;
-                height: 13px;
-                border: 2px solid rgba(59, 110, 168, 0.20);
-                border-top-color: #3b6ea8;
-                border-radius: 50%;
-                animation: sfu-rmp-score-sort-spin 0.75s linear infinite;
-            }
-
             .sfu-course-hover-sections {
                 display: grid;
                 grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -12512,21 +12576,6 @@ CourSys history: ${teachingText}${currentLabel}`;
             #sfu-course-hover-card .sfu-course-hover-chance-item small {
                 grid-column: 1 / -1;
                 font-size: 9.5px;
-            }
-
-            #sfu-course-hover-card .sfu-course-hover-loading {
-                min-height: 50px;
-                padding: 14px;
-                border: 1px solid var(--sfu-course-card-border);
-                border-radius: 18px;
-                background: var(--sfu-course-card-soft);
-                color: var(--sfu-course-card-muted);
-                font-size: 12px;
-            }
-
-            #sfu-course-hover-card .sfu-course-hover-loading span {
-                border-color: color-mix(in srgb, var(--sfu-course-card-accent) 22%, transparent);
-                border-top-color: var(--sfu-course-card-accent);
             }
 
             #sfu-course-hover-card .sfu-course-hover-sections {

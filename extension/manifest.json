@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SFU Helper",
-  "version": "3.18.23",
+  "version": "3.18.29",
   "description": "Plan SFU courses, track grades and GPA, compare instructors, and download Crowdmark work as PDFs or course ZIPs.",
   "permissions": [
     "storage",
@@ -85,6 +85,7 @@
       ],
       "run_at": "document_idle",
       "css": [
+        "ui/skeleton.css",
         "course-insights.css",
         "sites/room-links.css"
       ]
@@ -124,6 +125,7 @@
       "match_about_blank": true,
       "match_origin_as_fallback": true,
       "css": [
+        "ui/skeleton.css",
         "course-insights.css",
         "sites/room-links.css"
       ]
@@ -145,6 +147,7 @@
       ],
       "run_at": "document_idle",
       "css": [
+        "ui/skeleton.css",
         "course-insights.css",
         "sites/room-links.css"
       ]

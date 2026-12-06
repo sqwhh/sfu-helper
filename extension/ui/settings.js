@@ -1315,5 +1315,6 @@ window.addEventListener("unload", () => {
 
 setupPopupErrorLogging();
 init().then(() => appendPopupLog("settings.opened", { settings: normalizeSettings(settings) })).catch((error) => {
+  document.querySelectorAll(".sfu-skeleton-value").forEach(value => value.replaceWith("Unavailable"));
   appendPopupLog("settings.initFailed", { message: error && error.message ? error.message : String(error), stack: error && error.stack ? error.stack : "" }, "error");
 });

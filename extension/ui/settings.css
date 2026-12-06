@@ -571,8 +571,7 @@ label {
 }
 
 .setting-row > .segment:not(.mini):not(.two):not(.theme),
-.setting-row > .row-actions,
-.course-r-toggle {
+.setting-row > .row-actions {
   width: min(310px, 42vw);
 }
 
@@ -686,7 +685,6 @@ label {
 .course-r-toggle {
   display: grid;
   justify-items: end;
-  gap: 5px;
 }
 
 .micro-label {
@@ -760,16 +758,32 @@ label {
   font-size: 11px;
 }
 
+.course-r-options .segment,
+.setting-checkbox {
+  min-height: 42px;
+}
+
 .setting-checkbox {
   display: flex;
-  align-items: flex-start;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--control-bg);
   font-size: 11px;
   font-weight: 750;
   cursor: pointer;
 }
 
+.setting-checkbox:hover {
+  background: var(--button-hover);
+}
+
 .setting-checkbox input {
+  flex: none;
+  width: 14px;
+  height: 14px;
   margin: 0;
   accent-color: var(--accent);
 }

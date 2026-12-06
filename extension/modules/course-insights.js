@@ -88,6 +88,23 @@
     };
   }
 
+  function parseCourseDiggersDistribution(payload, courseCode) {
+    const normalize = (name) => cleanText(name).replace(/ /g, "").toUpperCase();
+    if (!payload || normalize(payload.name) !== normalize(courseCode)
+      || !Array.isArray(payload.labels) || !Array.isArray(payload.xlabels)
+      || !Array.isArray(payload.data) || payload.data.length !== 1 || !Array.isArray(payload.data[0])) return null;
+
+    const grades = payload.xlabels.map((index) => ({
+      grade: payload.labels[index],
+      count: payload.data[0][index]
+    })).filter(({ grade }) => typeof grade === "string" && /^(?:[A-DF][+-]?)$/.test(grade));
+    if (!grades.length || grades.some(({ count }) => !Number.isSafeInteger(count) || count < 0)
+      || new Set(grades.map(({ grade }) => grade)).size !== grades.length) return null;
+
+    const total = grades.reduce((sum, { count }) => sum + count, 0);
+    return total > 0 ? { grades, total } : null;
+  }
+
   function parseTerm(value) {
     const text = cleanText(value).replace(/\bwinter\b/gi, "Spring");
     if (!text) return null;
@@ -356,6 +373,7 @@
 
   window.SFUCourseInsights = Object.freeze({
     parseCourseDiggersStats,
+    parseCourseDiggersDistribution,
     parseTerm,
     currentAcademicTerm,
     isUnassignedInstructor,

@@ -7,6 +7,7 @@
 <title>Settings — SFU Helper</title>
 <link href="ui/settings.css" rel="stylesheet"/>
 <link href="ui/app-shell.css" rel="stylesheet"/>
+<link href="ui/skeleton.css" rel="stylesheet"/>
 </head>
 <body data-app-page="settings"><a class="skip-link" href="#settings-overview">Skip to settings</a>
 <main id="app">
@@ -47,10 +48,10 @@
 <div>
 <h3>Helper status</h3>
 <dl class="summary-list">
-<div><dt>Master</dt><dd id="summary-helper">Checking…</dd></div>
-<div><dt>Pages</dt><dd id="summary-sites">Checking…</dd></div>
-<div><dt>Ratings</dt><dd id="summary-rating">Checking…</dd></div>
-<div><dt>Theme</dt><dd id="summary-theme">Checking…</dd></div>
+<div><dt>Master</dt><dd id="summary-helper"><span class="sfu-skeleton-value sfu-skeleton-deferred" role="status" aria-label="Loading"><i class="sfu-rmp-skeleton-shape"></i></span></dd></div>
+<div><dt>Pages</dt><dd id="summary-sites"><span class="sfu-skeleton-value sfu-skeleton-deferred" role="status" aria-label="Loading"><i class="sfu-rmp-skeleton-shape"></i></span></dd></div>
+<div><dt>Ratings</dt><dd id="summary-rating"><span class="sfu-skeleton-value sfu-skeleton-deferred" role="status" aria-label="Loading"><i class="sfu-rmp-skeleton-shape"></i></span></dd></div>
+<div><dt>Theme</dt><dd id="summary-theme"><span class="sfu-skeleton-value sfu-skeleton-deferred" role="status" aria-label="Loading"><i class="sfu-rmp-skeleton-shape"></i></span></dd></div>
 </dl>
 </div>
 </article>
@@ -186,18 +187,17 @@
 </div>
 </div>
 <div class="course-r-toggle">
-<span class="micro-label">Button</span>
-<div aria-label="Setting options" class="segment two" data-control="courseHoverEnabled" role="group" title="Show or hide the R course-ranking button on supported pages.">
+<div aria-label="Course R button" class="segment two" data-control="courseHoverEnabled" role="group" title="Show or hide the R course-ranking button on supported pages.">
 <button data-value="on" type="button">On</button>
 <button data-value="off" type="button">Off</button>
 </div>
 </div>
 <details class="nested-options course-r-details" open="">
-<summary>Course R and professor glow options</summary>
+<summary>Course R options</summary>
 <div aria-live="polite" class="course-r-options">
 <div class="sub-setting">
 <div>
-<span class="micro-label">Ranking uses</span>
+<span class="micro-label">Ranking source</span>
 <p>Also affects professor name glow on specific course pages.</p>
 </div>
 <div aria-label="Setting options" class="segment" data-control="courseRankScope" role="group" title="Rank professors by overall RMP score or this-course reviews when available.">
@@ -218,9 +218,9 @@
 <div class="sub-setting" data-setting-item="" data-search-text="course ranking top bottom unrated missing professor score">
 <div>
 <span class="micro-label">Ranked lists</span>
-<p>Hide entries with a missing score in the Top and Bottom lists.</p>
+<p>Show only scored professors in the Top and Bottom lists when enabled.</p>
 </div>
-<label class="setting-checkbox"><input id="course-rank-hide-unrated" type="checkbox"/> Hide unrated professors</label>
+<label class="setting-checkbox"><input id="course-rank-hide-unrated" type="checkbox"/><span>Hide unrated professors</span></label>
 </div>
 </div>
 </details>

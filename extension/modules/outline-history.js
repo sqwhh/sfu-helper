@@ -221,9 +221,9 @@
     });
   }
   function loadingNote(){
-    const note=document.createElement('div');note.id='sfu-outline-history-note';note.className='sfu-outline-loading';
+    const note=document.createElement('div');note.id='sfu-outline-history-note';note.className='sfu-outline-loading sfu-skeleton-deferred';
     note.setAttribute('role','status');note.setAttribute('aria-live','polite');note.setAttribute('aria-busy','true');
-    note.innerHTML='<div class="sfu-outline-loading-heading"><span class="sfu-outline-spinner" aria-hidden="true"></span><strong>Searching course outlines</strong><span class="sfu-outline-loading-count"></span></div><div class="sfu-outline-loading-detail">Checking the current section…</div><div class="sfu-outline-loading-bar" role="progressbar" aria-label="Outline search progress" data-indeterminate="true"><span class="sfu-outline-loading-fill"></span></div>';
+    note.innerHTML='<div class="sfu-outline-loading-heading"><strong>Searching course outlines</strong><span class="sfu-outline-loading-count"></span></div><div class="sfu-outline-loading-detail">Checking the current section…</div><div class="sfu-rmp-skeleton-lines" aria-hidden="true"><i class="sfu-rmp-skeleton-shape"></i><i class="sfu-rmp-skeleton-shape"></i><i class="sfu-rmp-skeleton-shape"></i></div><div class="sfu-outline-loading-bar" role="progressbar" aria-label="Outline search progress" data-indeterminate="true"><span class="sfu-outline-loading-fill"></span></div>';
     return note;
   }
   function showProgress(note,progress){
