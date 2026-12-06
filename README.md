@@ -14,6 +14,8 @@ SFU Helper is an unofficial Chrome extension for Simon Fraser University student
 
 ## Install in Chrome
 
+Install [SFU Helper from the Chrome Web Store](https://chromewebstore.google.com/detail/sfu-helper/oefbeohhgmaikofgkcomndfgpiolbinn). To install from this repository, follow the steps below.
+
 1. Select **Code → Download ZIP** on this repository and extract the ZIP to a folder you plan to keep.
 2. Open `chrome://extensions` in Chrome and turn on **Developer mode**.
 3. Click **Load unpacked** and select the `extension/` folder from the extracted ZIP. It contains the file `manifest.json`.
