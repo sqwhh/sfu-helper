@@ -353,11 +353,11 @@ function renderCourseManagerSummary() {
   const count = document.getElementById("taken-course-count");
   const manageButton = document.getElementById("manage-taken-courses");
   if (count) {
-    count.textContent = courses.length ? `${courses.length} saved` : "0 saved";
+    count.textContent = courses.length ? `${courses.length} saved course${courses.length === 1 ? "" : "s"}` : "No courses saved";
     count.title = courses.length ? courses.map(formatCourseCode).join(", ") : "No saved courses yet.";
   }
   if (manageButton) {
-    const label = manageButton.querySelector("strong");
+    const label = manageButton.querySelector("[data-tool-label]");
     if (label) label.textContent = activeCourseManagerPage ? "Open planner tab" : "Course planner";
     else manageButton.setAttribute("aria-label", activeCourseManagerPage ? "Open planner tab" : "Course planner");
     manageButton.setAttribute("aria-current", activeCourseManagerPage ? "page" : "false");
@@ -365,14 +365,12 @@ function renderCourseManagerSummary() {
 }
 
 function renderCurrentPage() {
-  const card = document.querySelector(".current-page-card");
   const pill = document.getElementById("current-site-pill");
   const title = document.getElementById("current-page-title");
   const detail = document.getElementById("current-page-detail");
   const toggle = document.getElementById("current-site-toggle");
   const supported = Boolean(activeSiteControl);
 
-  if (card) card.dataset.supported = supported ? "true" : "false";
   if (toggle) {
     toggle.hidden = !supported;
     toggle.dataset.control = activeSiteControl || "";
@@ -399,11 +397,25 @@ function renderCurrentPage() {
   if (supported) {
     const label = activeSiteLabel || SITE_LABELS[activeSiteControl] || "SFU page";
     const enabled = Boolean(settings[activeSiteControl]);
+    const active = settings.helperEnabled && enabled;
     if (title) title.textContent = label;
-    if (detail) detail.textContent = enabled ? "SFU Helper is enabled on this page type." : "SFU Helper is disabled on this page type.";
+    if (detail) detail.textContent = !settings.helperEnabled ? "Turn SFU Helper on to use page controls."
+      : enabled ? "SFU Helper is active on this site." : "Page controls are off for this site.";
     if (pill) {
-      pill.textContent = enabled ? "Current · On" : "Current · Off";
-      pill.className = "status-pill supported";
+      pill.textContent = active ? "Active" : "Paused";
+      pill.className = active ? "status-pill supported" : "status-pill neutral";
+    }
+    return;
+  }
+
+  if (activeTabHost === "app.crowdmark.com") {
+    if (title) title.textContent = "Crowdmark";
+    if (detail) detail.textContent = settings.helperEnabled
+      ? "Open a course or assignment to use its export tools."
+      : "Turn SFU Helper on to use export tools.";
+    if (pill) {
+      pill.textContent = settings.helperEnabled ? "Exports" : "Paused";
+      pill.className = settings.helperEnabled ? "status-pill supported" : "status-pill neutral";
     }
     return;
   }
@@ -487,8 +499,7 @@ async function refreshPageStatus() {
   markCurrentSiteFromTab(tab);
   const response = await sendToTab(tab, { type: "SFU_RMP_GET_STATUS" });
   markCurrentSiteFromContentResponse(response);
-  const label = activeSiteControl ? `${SITE_LABELS[activeSiteControl]} detected.` : "Open a supported SFU page for page controls.";
-  setStatus(response && response.status ? response.status : label);
+  setStatus(response?.status || "");
 }
 
 async function persistAndNotify(action, details = {}) {
@@ -504,7 +515,7 @@ async function persistAndNotify(action, details = {}) {
     response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings });
   }
   markCurrentSiteFromContentResponse(response);
-  setStatus(response && response.status ? response.status : "Settings saved.");
+  setStatus(response?.status || "");
   setCacheStatus("Saved.");
 }
 
