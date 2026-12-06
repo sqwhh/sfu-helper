@@ -9,12 +9,44 @@ const root = path.resolve(__dirname, '..');
 const profile = path.join(root, '..', '.dev-profile');
 const extensionsUrl = 'chrome://extensions/';
 const assetDirectories = new Set(['icons', 'modules', 'vendor']);
+const testSites = [
+  { name: 'CourSys', url: 'https://coursys.sfu.ca/browse/', match: /^https:\/\/coursys\.sfu\.ca\/browse(?:[/?#]|$)/ },
+  { name: 'goSFU', url: 'https://go.sfu.ca/', match: /^https:\/\/(?:go\.sfu\.ca|sims\.erp\.sfu\.ca)\// },
+  { name: 'mySchedule', url: 'https://myschedule.erp.sfu.ca/', match: /^https:\/\/myschedule\.erp\.sfu\.ca\// },
+  { name: 'Crowdmark', url: 'https://app.crowdmark.com/', match: /^https:\/\/app\.crowdmark\.com\// },
+  {
+    name: 'Academic Calendar',
+    url: 'https://www.sfu.ca/students/calendar/2026/fall/programs/computing-science/major/bachelor-of-science-or-bachelor-of-arts.html',
+    match: /^https:\/\/(?:www\.)?sfu\.ca\/students\/calendar\//,
+  },
+  { name: 'Course Outlines', url: 'https://www.sfu.ca/outlines.html', match: /^https:\/\/www\.sfu\.ca\/outlines\.html(?:[?#]|$)/ },
+];
 
 function isExtensionFile(filename) {
   if (!filename) return true;
   const parts = filename.split(path.sep);
   if (parts.length > 1) return assetDirectories.has(parts[0]);
   return filename === 'manifest.json' || /\.(js|html|css)$/.test(filename) || assetDirectories.has(filename);
+}
+
+async function openTestSites(context) {
+  const pages = context.pages();
+  let blank = pages.find(page => page.url() === 'about:blank');
+  const tabs = await Promise.all(testSites.map(async site => {
+    const existing = pages.find(page => site.match.test(page.url()));
+    if (existing) return { page: existing, site, existing: true };
+    const page = blank;
+    blank = undefined;
+    return { page: page || await context.newPage(), site, existing: false };
+  }));
+  await tabs[0].page.bringToFront();
+  await Promise.all(tabs.filter(tab => !tab.existing).map(async ({ page, site }) => {
+    try {
+      await page.goto(site.url, { waitUntil: 'commit', timeout: 10000 });
+    } catch {
+      if (!page.isClosed()) console.warn(`Не удалось открыть ${site.name}. Вкладку можно обновить вручную.`);
+    }
+  }));
 }
 
 async function start() {
@@ -53,7 +85,6 @@ async function start() {
 
   try {
     await (await reloadButton()).waitFor({ timeout: 5000 });
-    await context.pages()[0].bringToFront();
     watcher = watch(root, { recursive: true }, (_event, filename) => {
       if (!isExtensionFile(filename)) return;
       clearTimeout(timer);
@@ -65,7 +96,10 @@ async function start() {
       }, 350);
     });
     console.log('SFU Helper запущен. Автоперезагрузка включена. Ctrl+C завершает работу.');
-    await Promise.race([closed, new Promise((_, reject) => watcher.once('error', reject))]);
+    const opening = process.argv.includes('--no-sites')
+      ? context.pages()[0].bringToFront()
+      : openTestSites(context);
+    await Promise.race([closed, opening.then(() => closed), new Promise((_, reject) => watcher.once('error', reject))]);
   } finally {
     watcher?.close();
     clearTimeout(timer);

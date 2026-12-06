@@ -32,11 +32,27 @@ test('The installed extension adds room links and applies settings from its popu
   assert.equal(new URL(await link.getAttribute('href')).searchParams.get('q'), 'AQ 3005');
 
   const popup = await context.newPage();
+  await popup.setViewportSize({ width: 400, height: 600 });
   await popup.goto(`${extensionOrigin}/${manifest.action.default_popup}`);
   const toggle = popup.locator('[data-control="helperEnabled"]');
   const on = toggle.getByRole('button', { name: 'On', exact: true });
   const off = toggle.getByRole('button', { name: 'Off', exact: true });
   await toggle.getByRole('button', { name: 'On', exact: true, pressed: true }).waitFor();
+  const footer = popup.locator('.popup-footer');
+  assert.ok(await popup.evaluate(() => document.scrollingElement.scrollHeight <= innerHeight),
+    'The whole popup fits within the action popup height limit');
+
+  await popup.setViewportSize({ width: 320, height: 360 });
+  const layout = await footer.evaluate(element => {
+    const root = document.scrollingElement;
+    root.scrollTop = root.scrollHeight;
+    return {
+      fitsWidth: root.scrollWidth <= root.clientWidth,
+      footerReachable: element.getBoundingClientRect().bottom <= innerHeight,
+    };
+  });
+  assert.deepEqual(layout, { fitsWidth: true, footerReachable: true });
+  await popup.setViewportSize({ width: 400, height: 600 });
   await off.click();
   await link.waitFor({ state: 'detached' });
 
