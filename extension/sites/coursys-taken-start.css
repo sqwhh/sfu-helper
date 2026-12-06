@@ -1,0 +1,7 @@
+html[data-sfu-coursys-taken-pending] #courses > tbody {
+    visibility: hidden;
+}
+
+#courses > tbody > tr[data-sfu-coursys-taken-early] {
+    display: none !important;
+}

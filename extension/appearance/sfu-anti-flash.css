@@ -1,0 +1,111 @@
+/* Runs at document_start. It prevents the browser from painting the
+   original white SFU/CourSys/goSFU shell before the extension dark theme
+   and Dark Reader finish loading. Activated by sfu-dark-boot.js. */
+html[data-sfu-helper-antiflash="dark"] {
+  color-scheme: dark !important;
+  background-color: #171818 !important;
+}
+
+html[data-sfu-helper-antiflash="dark"] body {
+  color-scheme: dark !important;
+  background-color: #171818 !important;
+}
+
+html[data-sfu-helper-antiflash="dark"] *,
+html[data-sfu-helper-antiflash="dark"] *::before,
+html[data-sfu-helper-antiflash="dark"] *::after {
+  transition-property: none !important;
+}
+
+
+/* Generic SFU subdomains/pages, including CAS: prevent first white paint
+   before Dark Reader fully applies. Specific supported pages still get the
+   stronger page-specific rules below. */
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="sfu"],
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="sfu"] body {
+  background-color: #171818 !important;
+  color: #e8e2d9 !important;
+}
+
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="sfu"] #container,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="sfu"] #page,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="sfu"] #page-content,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="sfu"] main,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="sfu"] .main,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="sfu"] .container,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="sfu"] .content {
+  background-color: #232525 !important;
+  color: #e8e2d9 !important;
+}
+
+/* SFU Calendar / Outlines / CourSys CLF shell: kill the early white paint
+   on the page wrapper and content containers before full dark CSS arrives. */
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="calendar"],
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="calendar"] body,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="outlines"],
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="outlines"] body,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="coursys"],
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="coursys"] body {
+  background-color: #171818 !important;
+  color: #e8e2d9 !important;
+}
+
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="calendar"] #container,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="calendar"] #page,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="calendar"] #page-content,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="calendar"] .main,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="outlines"] #container,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="outlines"] #page,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="outlines"] #page-content,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="outlines"] .main,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="coursys"] #container,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="coursys"] #page,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="coursys"] #page-content,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="coursys"] .main,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="coursys"] section.main,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="coursys"] .parsys.main_content,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="coursys"] .inherited-parsys,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="coursys"] .subnav-wrapper,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="coursys"] .mobile-sub-nav {
+  background-color: #232525 !important;
+  color: #e8e2d9 !important;
+}
+
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="calendar"] #page > header,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="calendar"] header:has(> .heading .brand-title),
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="outlines"] #page > header,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="outlines"] header:has(> .heading .brand-title),
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="coursys"] #page > header,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="coursys"] header:has(> .heading .brand-title) {
+  background-color: #363737 !important;
+  background-image: none !important;
+  color: #e8e2d9 !important;
+}
+
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="coursys"] #page > header .branding,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="coursys"] header:has(> .heading .brand-title) .branding {
+  width: 300px !important;
+  height: 46px !important;
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  filter: none !important;
+  mix-blend-mode: normal !important;
+}
+
+/* goSFU: only neutralize the first paint. The real login texture/header
+   rules are applied later by sfu-dark-reader.js. */
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="gosfu"],
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="gosfu"] body {
+  background-color: #171818 !important;
+  color: #e8e2d9 !important;
+}
+
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="gosfu"] .header,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="gosfu"] #pt_pageinfo_win0,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="gosfu"] #win0divPAGEBAR,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="gosfu"] #ptifrmtgtframe,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="gosfu"] .PSPAGECONTAINER {
+  background-color: #232525 !important;
+  color: #e8e2d9 !important;
+}

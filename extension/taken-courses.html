@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Course planner — SFU Helper</title>
+<link href="ui/taken-courses.css" rel="stylesheet"/>
+<link href="ui/app-shell.css" rel="stylesheet"/>
+<link href="share-snapshot.css" rel="stylesheet"/>
+</head>
+<body data-app-page="courses"><a class="skip-link" href="#planner-tools">Skip to course planner</a>
+<main id="app">
+<header class="sfuh-appbar">
+<a class="sfuh-brand" href="taken-courses.html" aria-label="SFU Helper course planner">
+<span aria-hidden="true" class="sfuh-brand-mark">SFU</span>
+<span class="sfuh-brand-copy"><small>SFU Helper</small><strong>Course planner</strong></span>
+</a>
+<nav aria-label="Main navigation" class="sfuh-primary-nav">
+<a data-app-page="courses" href="taken-courses.html"><span aria-hidden="true">▦</span>Course planner</a>
+<a data-app-page="settings" href="settings.html"><span aria-hidden="true">⚙</span>Settings</a>
+</nav>
+<div class="sfuh-appbar-tools planner-summary" aria-label="Academic progress summary">
+<div class="sfuh-stat"><strong id="total-count">0</strong><span>credits</span></div>
+<div class="sfuh-stat"><strong id="credit-count">0</strong><span>courses</span></div>
+<div aria-live="polite" class="sfuh-year" id="student-year-card" role="status" title="Calculated from completed Taken and Transfer credits">
+<span aria-hidden="true" class="year-level-icon" id="student-year-icon">1</span>
+<span class="year-level-copy"><strong id="student-year-label">Year 1</strong><small id="student-year-academic-year">0 / 30 credits</small></span>
+</div>
+</div>
+</header><nav aria-label="Course planner sections" class="planner-nav sfuh-section-nav"><a href="#planner-tools">Semester setup</a><a href="#gpa-summary-card">GPA</a><a href="#semester-list">Semesters</a></nav><section aria-label="Course planner controls" class="control-grid" id="planner-tools">
+<section aria-labelledby="start-title" class="panel control-card start-panel">
+<div class="control-copy">
+<h2 id="start-title">Starting semester</h2>
+<p>Choose where the semester list starts.</p>
+</div>
+<div class="start-controls">
+<label>
+            Term
+            <select id="start-term"></select>
+</label>
+<label>
+            Year
+            <select id="start-year"></select>
+</label>
+</div>
+</section>
+<section aria-labelledby="import-title" class="panel control-card import-panel">
+<div class="control-copy">
+<h2 id="import-title">Import course history</h2>
+<p>Open My Course History directly. SFU Helper continues there automatically after sign-in.</p>
+</div>
+<div class="tool-actions">
+<button id="open-course-history" type="button">Open course history</button>
+</div>
+</section>
+<section class="panel control-card tools-panel">
+<div class="control-copy">
+<h2>Semester tools</h2>
+<p>Add the next semester or remove all saved course rows.</p>
+</div>
+<div class="tool-actions">
+<button id="add-next-term" type="button">Add semester</button>
+<button class="ghost" id="clear-all" type="button">Clear all courses</button>
+</div>
+</section>
+
+</section>
+<section aria-labelledby="gpa-summary-title" class="panel gpa-summary-card" id="gpa-summary-card">
+<div class="gpa-main">
+<p class="eyebrow">GPA calculator</p>
+<h2 id="gpa-summary-title">Cumulative GPA</h2>
+<div class="gpa-value" id="gpa-value">—</div>
+<p class="gpa-note">Final letter grades count; the higher repeat grade is used (latest on ties). Transfers and unfinished rows do not count.</p>
+</div>
+<div aria-label="GPA calculation details" class="gpa-metrics">
+<div class="gpa-metric">
+<span id="gpa-credits-count">0</span>
+<small>GPA credits counted</small>
+</div>
+<div class="gpa-metric">
+<span id="gpa-courses-count">0</span>
+<small>courses counted</small>
+</div>
+<div class="gpa-metric muted">
+<span id="gpa-transfer-excluded">0</span>
+<small>transfer credits excluded</small>
+</div>
+<div class="gpa-metric muted">
+<span id="gpa-retake-excluded">0</span>
+<small>retaken attempts excluded</small>
+</div>
+<div class="gpa-metric muted wide">
+<span id="gpa-ungraded-excluded">0</span>
+<small>ungraded / empty in-progress excluded</small>
+</div>
+</div>
+</section>
+<section aria-live="polite" class="semester-list" id="semester-list"></section>
+<footer>
+<div id="status" role="status">Ready.</div>
+<button class="ghost" id="close-page" type="button">Close tab</button>
+</footer>
+</main>
+<datalist id="grade-options-list"></datalist>
+<script src="data/coursediggers-map.js"></script>
+<script src="course-credits.js"></script>
+<script src="modules/course-manager-ui.js"></script>
+<script src="ui/app-navigation.js"></script>
+<script src="share-snapshot.js"></script>
+<script src="ui/taken-courses.js"></script>
+</body>
+</html>
