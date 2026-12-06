@@ -21,3 +21,5 @@ GitHub runs the packaged-extension check on each push and pull request to `main`
    ```
 
 4. Open **Actions → Chrome Web Store upload** to see the result. Confirm the uploaded version and review status in the Developer Dashboard. Google controls review and availability.
+
+To retry an existing tag as a draft, open **Actions → Chrome Web Store upload → Run workflow**, select `main`, and enter the same release tag. The workflow tests and packages the tagged version.
