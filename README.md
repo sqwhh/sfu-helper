@@ -1,49 +1,35 @@
 # SFU Helper
 
-Расширение Chrome для студентов Simon Fraser University. Добавляет сведения о курсах и преподавателях, планировщик с историей курсов и GPA, ссылки на аудитории и экспорт работ из Crowdmark.
+SFU Helper is an unofficial Chrome extension for Simon Fraser University students. It adds course and instructor information to SFU pages, helps you plan terms and track your GPA, and includes tools for saving schedules and Crowdmark work.
 
-## Установка в Chrome
+## When to use it
 
-1. Открой `chrome://extensions` и включи **Developer mode**.
-2. Нажми **Load unpacked** и выбери папку [`extension/`](extension), в которой лежит `manifest.json`.
-3. Открой CourSys или другую поддерживаемую страницу SFU.
-
-Для существующей установки на этом Mac сохранён прежний локальный путь `SFU-Helper-v3.18.21/`. Chrome использует его для доступа к существующим настройкам. После перехода нажми **Reload** на карточке расширения и обнови вкладку SFU.
-
-## Разработка
-
-Установи Node.js 22 или новее и выполни команды из корня репозитория.
-
-```sh
-npm ci
-PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install chromium
-npm run dev
-```
-
-`npm run dev` запускает отдельный Chromium с тестовыми страницами и перезагружает расширение при изменении файлов. Для запуска без стартовых вкладок используй `npm run dev -- --no-sites`. После изменения content scripts обнови вкладку, на которой их проверяешь.
-
-| Команда | Что проверяет |
+| Where | What SFU Helper adds |
 | --- | --- |
-| `npm test` | Логику и обработку локальных примеров |
-| `npm run test:browser` | Интерфейс и экспорт в Chromium |
-| `npm run test:e2e` | Установленное расширение и его настройки |
-| `npm run test:all` | Все три набора тестов и отчёт в `test-results/` |
+| CourSys | Instructor ratings, course insights, sorting, and an option to hide courses you have already taken |
+| SFU Academic Calendar and Course Outlines | Course prerequisites, program progress, and past course offerings |
+| goSFU and mySchedule | Course history import, room links, and shareable schedule or enrolment stats |
+| Course Planner | Term planning, completed courses, credits, GPA, and grade cards |
+| Crowdmark | PDF downloads for individual work and ZIP downloads for a course |
 
-Проверки PDF требуют Poppler (`brew install poppler` на macOS). [Инструкция по проверке](docs/TESTING_RU.md)
+## Install in Chrome
 
-## Структура репозитория
+1. Select **Code → Download ZIP** on this repository and extract the ZIP to a folder you plan to keep.
+2. Open `chrome://extensions` in Chrome and turn on **Developer mode**.
+3. Click **Load unpacked** and select the `extension/` folder from the extracted ZIP. It contains the file `manifest.json`.
+4. Open or refresh a supported SFU page. Use Chrome’s **Extensions** menu to pin **SFU Helper** to the toolbar if you want it handy.
 
-```text
-extension/       Manifest V3, исходники и ресурсы расширения
-  appearance/    Тёмная тема и стили начальной загрузки
-  crowdmark/     Интеграция Crowdmark и экспорт работ
-  data/          Каталоги курсов и программ
-  modules/       Общая логика курсов, требований и программ
-  sites/         Интеграции и вспомогательные скрипты SFU
-  ui/            Скрипты и стили меню, настроек и планировщика
-scripts/         Запуск среды разработки
-tests/           Unit, браузерные и E2E-тесты
-docs/            Документация и история изменений
-```
+[Chrome installation instructions](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)
 
-[Функции и история изменений](docs/FEATURES.md) · [Crowdmark](docs/CROWDMARK_RU.md) · [Ссылки на аудитории](docs/ROOM_MAPS_RU.md) · [Экспорт расписания и оценок](docs/SHARING_RU.md)
+## User guide
+
+- **Browse courses.** Open CourSys and look for the instructor badges beside course listings. Use the SFU Helper toolbar button to change how ratings are displayed or hide completed courses.
+- **Plan a term.** Open **Course planner** from the toolbar menu to add courses, enter grades, and review credits and GPA. Sign in to goSFU to import your course history.
+- **Check requirements.** Open a program page in the SFU Academic Calendar to review progress based on your saved courses. Confirm graduation and enrolment requirements with SFU.
+- **Share a schedule or term grades.** Use **Copy schedule & stats** in mySchedule or **Copy grades** next to a term in Course Planner.
+- **Save Crowdmark work.** Sign in to Crowdmark and use the PDF button on an assignment. Use the course download button to save a ZIP, then leave that tab on Crowdmark until the download finishes.
+- **Change preferences or back up your data.** Open **Settings** from the toolbar menu. Use **Pages** to choose where the extension runs, and **Export settings** or **Export courses** to save a backup.
+
+## Update an existing installation
+
+Download and extract the new ZIP. Replace the files in the `extension/` folder Chrome already uses, click **Reload** on the SFU Helper card at `chrome://extensions`, and refresh your SFU tabs. Keep the same installation folder to retain your saved settings and course history.
