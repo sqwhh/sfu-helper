@@ -23,7 +23,21 @@ def request_json(url, *, data=None, headers=None):
         with urlopen(request, timeout=30) as response:
             return json.load(response)
     except HTTPError as error:
-        raise SystemExit(f"{request.get_method()} {request.host} returned HTTP {error.code}. Check credentials and the Developer Dashboard.") from None
+        try:
+            detail = json.load(error).get("error", "")
+        except (ValueError, AttributeError):
+            detail = ""
+        if isinstance(detail, dict):
+            detail = detail.get("message", "")
+        if not isinstance(detail, str):
+            detail = ""
+        credentials = [os.environ.get(name) for name in ("CWS_CLIENT_ID", "CWS_CLIENT_SECRET", "CWS_REFRESH_TOKEN")]
+        credentials.append((headers or {}).get("Authorization", "").removeprefix("Bearer "))
+        for value in credentials:
+            if value:
+                detail = detail.replace(value, "[redacted]")
+        detail = " ".join(detail.split())[:500]
+        raise SystemExit(f"{request.get_method()} {request.host} returned HTTP {error.code}. {detail}") from None
     except URLError as error:
         raise SystemExit(f"{request.get_method()} {request.host} failed: {error.reason}") from None
 
@@ -31,7 +45,8 @@ def request_json(url, *, data=None, headers=None):
 def main(package):
     with ZipFile(package) as archive:
         version = json.loads(archive.read("manifest.json"))["version"]
-    if required_env("GITHUB_REF_NAME") != f"v{version}":
+    release_tag = os.environ.get("SFU_RELEASE_TAG") or required_env("GITHUB_REF_NAME")
+    if release_tag != f"v{version}":
         raise SystemExit(f"The release tag must match manifest.json version v{version}.")
 
     publisher = quote(required_env("CWS_PUBLISHER_ID"), safe="")
