@@ -28,7 +28,9 @@ def request_json(url, *, data=None, headers=None):
         except (ValueError, AttributeError):
             detail = ""
         if isinstance(detail, dict):
-            detail = detail.get("message", "")
+            message = detail.get("message", "")
+            details = detail.get("details")
+            detail = f"{message} {json.dumps(details, ensure_ascii=False)}" if details else message
         if not isinstance(detail, str):
             detail = ""
         credentials = [os.environ.get(name) for name in ("CWS_CLIENT_ID", "CWS_CLIENT_SECRET", "CWS_REFRESH_TOKEN")]
@@ -36,7 +38,7 @@ def request_json(url, *, data=None, headers=None):
         for value in credentials:
             if value:
                 detail = detail.replace(value, "[redacted]")
-        detail = " ".join(detail.split())[:500]
+        detail = " ".join(detail.split())[:3000]
         raise SystemExit(f"{request.get_method()} {request.host} returned HTTP {error.code}. {detail}") from None
     except URLError as error:
         raise SystemExit(f"{request.get_method()} {request.host} failed: {error.reason}") from None
