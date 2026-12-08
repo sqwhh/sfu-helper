@@ -1,0 +1,134 @@
+/* Keep the native CourSys wordmark and its responsive sizing. */
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] [data-sfu-helper-branding-fallback="true"] {
+  background-image: var(--sfu-helper-branding-fallback) !important;
+}
+
+/* CAS has a light gradient in the masthead and a separate compact banner. */
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="cas"] body.login {
+  color-scheme: dark !important;
+  background: #171818 !important;
+  color: #e8e2d9 !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="cas"] body.login .sfu-header > .row,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="cas"] body.login .card.sfu-login-form {
+  background: #232525 !important;
+  color: #e8e2d9 !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="cas"] body.login .sfu-header > .sm-banner {
+  background-color: #303234 !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="cas"] .sfu-login-form .form-control:not(:disabled) {
+  background-color: #171818 !important;
+  color: #f2efe9 !important;
+  border-color: #797d81 !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="cas"] .sfu-login-form .form-control::placeholder {
+  color: #bdb6ac !important;
+  opacity: 1;
+}
+
+/* PeopleSoft can load classic content into the fluid Student Center. Paint
+   both the target frame and its document, including while it is empty. */
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="gosfu"]:not([data-sfu-helper-gosfu-login="true"]),
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="gosfu"] :is(.ps_ag-targetcontent, #main_target_win0, #ptifrmtgtframe) {
+  color-scheme: dark !important;
+  background-color: #232525 !important;
+}
+
+html[data-sfu-helper-dark-reader="on"]:is([data-sfu-helper-site="cas"], [data-sfu-helper-site="gosfu"], [data-sfu-helper-site="coursys"])
+  :is(a[href], button, input, select, textarea, [role="button"]):focus-visible {
+  outline: 2px solid #a9ceff !important;
+  outline-offset: 2px;
+}
+
+/* mySchedule uses a legacy gradient that Dark Reader leaves as authored. */
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="myschedule"] .custom_header .demoHeader {
+  background: #232525 !important;
+  border-top-color: #3968aa !important;
+  color: #e8e2d9 !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="myschedule"]
+  :is(.sfu_vsb_logo, .header_invader_text_top, .main_menu_button) {
+  color: #e8e2d9 !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="myschedule"] .main_menu_button {
+  background-color: #363939 !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="myschedule"] .main_menu_button:hover {
+  background-color: #474b4b !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="myschedule"] .cbox-trash-icon {
+  filter: brightness(0) invert(.83);
+}
+
+/* Keep course colors, navigation branding, and Canvas content media intact. */
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="canvas"]
+  :is(.ic-Dashboard-header, .ic-DashboardCard__header_content, .ic-DashboardCard__action-container,
+      #global_nav_tray_container .ic-NavMenu__container) {
+  background-color: #232525 !important;
+  border-color: #494d4d !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="canvas"]
+  :is(.ic-DashboardCard__action, .ToDoSidebarItem__Close) {
+  color: #c9d4df !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="canvas"] .ic-DashboardCard__action:hover {
+  color: #a9ceff !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursediggers"] body {
+  background-color: #171818 !important;
+  background-image: none !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursediggers"] .cp-top-section {
+  background-color: #232525 !important;
+}
+
+/* Canvas uses independently painted dashboard layers and a sticky title. */
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="canvas"] body:has(#dashboard),
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="canvas"] #application:has(#dashboard) :is(#wrapper, #right-side-wrapper, #footer) {
+  background-color: #191b1f !important;
+  color: #e6ebf1 !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="canvas"]
+  :is(.ic-DashboardCard, .ic-Dashboard-header__layout, .ic-app-header__menu-list-item--active .ic-app-header__menu-list-link) {
+  background: #232525 !important;
+  color: #e6ebf1 !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="canvas"]
+  :is(.ic-DashboardCard__header-subtitle, .ic-DashboardCard__header-term, .ic-app-header__menu-list-item--active .menu-item__text,
+      .ic-Dashboard-header__layout [role="heading"], #right-side .todo-list-header, #right-side .recent_feedback_title) {
+  color: #d4dce5 !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="canvas"] .ic-app-header__menu-list-item--active .ic-icon-svg {
+  fill: #a9ceff !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="canvas"]
+  :is(.ic-DashboardCard__header-title > span, #right-side .more_link, #footer .ic-app-footer__links a) {
+  color: #a9ceff !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="canvas"]
+  #right-side :is(.event-details__context, .event-details strong, .button-sidebar-wide) {
+  color: #d4dce5 !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="canvas"] #right-side .button-sidebar-wide {
+  background: #303640 !important;
+  border-color: #4d5866 !important;
+}

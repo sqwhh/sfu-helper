@@ -50,10 +50,14 @@
     {
       "matches": [
         "https://sfu.ca/*",
-        "https://*.sfu.ca/*"
+        "https://*.sfu.ca/*",
+        "https://app.crowdmark.com/*",
+        "https://coursediggers.com/*",
+        "https://www.coursediggers.com/*"
       ],
       "css": [
-        "appearance/sfu-anti-flash.css"
+        "appearance/sfu-anti-flash.css",
+        "appearance/sfu-site-dark.css"
       ],
       "js": [
         "appearance/sfu-dark-boot.js",
@@ -204,7 +208,8 @@
         "crowdmark/crowdmark.js"
       ],
       "css": [
-        "crowdmark/crowdmark.css"
+        "crowdmark/crowdmark.css",
+        "appearance/crowdmark-dark.css"
       ],
       "run_at": "document_start",
       "all_frames": false

@@ -774,9 +774,6 @@ function renderControls() {
     });
   });
 
-  const hideUnrated = document.getElementById("course-rank-hide-unrated");
-  if (hideUnrated) hideUnrated.checked = settings.courseRankHideUnrated;
-
   const app = document.getElementById("app");
   if (app) app.dataset.helperEnabled = settings.helperEnabled ? "true" : "false";
   applyTheme();
@@ -1131,14 +1128,6 @@ function setupListeners() {
         setCacheStatus("Could not save setting. Try reopening the popup.");
         renderControls();
       });
-    });
-  });
-
-  const hideUnrated = document.getElementById("course-rank-hide-unrated");
-  hideUnrated?.addEventListener("change", () => {
-    updateSetting("courseRankHideUnrated", hideUnrated.checked ? "on" : "off").catch(() => {
-      setCacheStatus("Could not save setting.");
-      renderControls();
     });
   });
 

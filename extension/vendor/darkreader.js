@@ -6358,6 +6358,10 @@
         "www.onet.pl"
     ];
     function shouldManageStyle(element) {
+        // SFU Helper owns these palettes, including their system preference.
+        if (element.id === "sfu-rmp-style" || element.id === "sfu-course-history-import-style") {
+            return false;
+        }
         return (
             (element instanceof HTMLStyleElement ||
                 (element instanceof SVGStyleElement &&
