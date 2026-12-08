@@ -18,3 +18,4 @@ jobs:
     uses: ./.github/workflows/extension-checks.yml
     with:
       checkout_ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+      release_tag: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}

@@ -51,13 +51,14 @@ Use Node.js 24, npm, and the `zip` and `unzip` commands. Install development dep
 | `npm run test:browser` | Browser regression suite with synthetic pages and offline fixtures |
 | `npm run test:e2e` | Test the unpacked extension in Chromium |
 | `npm run test:all` | Run all three suites and save reports in `dist/test-results` |
+| `node scripts/backtest-instructors.cjs COURSE.json` | Evaluate instructor forecasts using saved public CourSys offering data |
 | `npm run build` | Minified extension in `dist/extension` and `dist/sfu-helper-<version>.zip` |
 
 Run `npx playwright install chromium` once if Chromium is missing. The Crowdmark browser suite also uses Poppler’s `pdfinfo` and `pdftoppm` to inspect generated PDFs. Then run `npm run dev`. It opens the SFU test tabs and keeps the session in `.dev-profile`. The launcher uses the previous unpacked installation directory when it exists so Chrome retains the same extension ID and test data. Source edits rebuild and reload SFU Helper. Refresh the site tab after a reload to pick up changed content scripts.
 
 Use `npm run dev -- --no-sites` to start without opening the test sites, or add `--fresh-profile` for a temporary profile. If you prefer to load the build manually, run `npm run build:dev` and select `dist/development` in Chrome's **Load unpacked** dialog.
 
-The manifest is the version source. CI checks the production build and retains its ZIP. A version tag builds the archive through GitHub Actions. Review the CI artifact before manually uploading it to the Chrome Web Store.
+The manifest is the version source. CI checks the production build and retains its ZIP. A GitHub Actions release tag such as `v3.18.31` must match the manifest version. Review the CI artifact before manually uploading it to the Chrome Web Store.
 
 ## Data and diagnostics
 

@@ -16,6 +16,10 @@ if (manifest.manifest_version !== 3 || !validVersion(manifest.version)
     || typeof manifest.description !== 'string' || [...manifest.description].length > 132) {
   throw new Error('Invalid MV3 manifest, version or description');
 }
+const releaseTag = process.env.SFU_RELEASE_TAG;
+if (releaseTag && releaseTag !== `v${manifest.version}`) {
+  throw new Error(`Release tag ${releaseTag} does not match manifest version ${manifest.version}`);
+}
 const refs = [
   manifest.background.service_worker, manifest.action.default_popup, manifest.options_ui.page,
   ...Object.values(manifest.icons), ...Object.values(manifest.action.default_icon),

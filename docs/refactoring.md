@@ -4,7 +4,7 @@ The original baseline was `4c8d8ce` (3.18.29). The current release candidate is 
 
 | Workstream | Verified result | Remaining work |
 | --- | --- | --- |
-| P0.1 Academic storage | Private IndexedDB, verified migration of supported website settings and legacy extension data, scoped content-script views, deletion, and removal of the full course-filter key from the CourSys DOM. Browser test covers website-only migration, reading the resulting GPA, restart, and deletion. | Confirm legacy-extension upgrades and inherited PeopleSoft frames on real installations. Other website origins still require a subsequent visit for cleanup. |
+| P0.1 Academic storage | Private IndexedDB, scoped content-script views, and deletion. Tests cover website-only migration, GPA, restart, and deletion. An in-place Chromium upgrade from 3.18.29 to 3.18.31 preserved synthetic grades, requirements, and preferences after Reload while removing the old local academic records. | Confirm upgraded installations against live PeopleSoft flows. Other website origins still require a subsequent visit for cleanup. |
 | P0.2 Diagnostics | Mode controls, structured field filtering before runtime transport and export, legacy-log removal, and retention. | Exercise debug exports interactively across more provider failure modes. |
 | P0.3 Runtime authorization | One worker registry, exact feature/provider paths, fixed GraphQL operations, stricter Crowdmark and DataTables boundaries. | Validate provider redirects and signed image hosts against production traffic. |
 | P1.1 TTL and refresh | Raw API response TTLs, bounded caches, correct GET and POST bypass, rate-limit handling, and stale-write protection. Manual invalidation reaches open feature tabs. | Browser tests do not measure controlled cold/warm HTTP latency. |
@@ -63,6 +63,14 @@ The historical development suite was missing from the release branch when the re
 The restored run contains 298 unit and integration tests, 62 browser regression checks, and seven installed-extension tests. The optional room-link check using a manually supplied mySchedule snapshot is skipped by default.
 
 Run `npm test` for the offline unit and integration suite, `npm run test:browser` for browser regressions, or `npm run test:e2e` for the installed extension. `npm run test:all` writes a JSON summary and JUnit reports to `dist/test-results`. Set `SFU_TEST_REPORT_DIR` to override the report directory.
+
+## Development branch comparison
+
+The `extension/` trees at `development` and the pre-refactor `origin/main` baseline `4c8d8ce` matched exactly. The missing files belonged to development and release tooling. The restored pieces are the Chromium launcher, regression suites, instructor forecast backtest, and Git ignore rules for local profiles, reports, credentials, and exported academic data. The release build again checks that the tag matches the manifest version.
+
+The historical feature guides and manual test matrix are still available in `development:docs/`. The previous Chrome Web Store upload guide describes an older automation. The current workflow produces an archive for manual upload, as specified in the refactoring request.
+
+The remaining product work is listed in the table above. In particular, site controllers still share the large content entry point, TypeScript checks cover a small part of the extension, and the export memory and live authenticated-provider checks still need measurements.
 
 ## File inventory
 
