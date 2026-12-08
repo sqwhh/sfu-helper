@@ -1,16 +1,13 @@
 "use strict";
 
 (() => {
-  try {
-    const contentType = String(document.contentType || "").toLowerCase();
-    const rootName = String(document.documentElement?.nodeName || "").toLowerCase();
-    if ((contentType && !["text/html", "application/xhtml+xml"].includes(contentType)) || (rootName && rootName !== "html")) return;
-  } catch {
-    return;
-  }
+  if (!sfuDarkAppearance) return;
+  const { site, isGoSfuLogin, settingsKey, shouldEnable, cacheSettings, readSettings, initialSettings, finishAntiFlash } = sfuDarkAppearance;
 
-  const STORAGE_PREFIX = "course-rmp-helper-v2:";
-  const SETTINGS_KEY = STORAGE_PREFIX + "settings";
+  // Crowdmark exports the computed styles of the original paper and feedback.
+  // Its dark stylesheet only colors the surrounding interface.
+  const usesDarkReader = site !== "crowdmark";
+  const isClfSite = ["calendar", "outlines", "coursys"].includes(site);
   const DARK_READER_OPTIONS = {
     brightness: 100,
     contrast: 90,
@@ -38,6 +35,7 @@
     ".sfu-cd-course-target"
   ].join(",");
 
+  const outsideHelper = ":not(:where(#sfu-course-hover-card *, #sfu-rmp-menu *, #sfu-course-history-import-widget *))";
   const DARK_READER_FIXES = {
     // Dark Reader normally injects a small inline proxy script. MV3/CSP can
     // reject it and spam chrome://extensions/errors, so the bundled build is
@@ -53,6 +51,11 @@
       "[data-sfu-helper-ui] *",
       "html",
       "body",
+      "#container > .header .branding",
+      "body.login .sfu-logo",
+      ".demoHeader .demoLogo",
+      ".ic-app-header__logomark",
+      ".ic-app-footer__logo-link",
       "#page > header .branding",
       "#page > header .branding *",
       "header:has(> .heading .brand-title) .branding",
@@ -185,7 +188,6 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-gosfu-login="true"] .head
 
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-gosfu-login="true"] .header > .heading,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-gosfu-login="true"] .header .brand-title,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-gosfu-login="true"] .header .branding,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-gosfu-login="true"] .header .site_title,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-gosfu-login="true"] .header #site_title {
   background-color: transparent !important;
@@ -310,23 +312,6 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] header:ha
   background-image: none !important;
 }
 
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] #page > header .branding,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] header:has(> .heading .brand-title) .branding {
-  width: 300px !important;
-  height: 46px !important;
-  display: block !important;
-  flex: 0 0 300px !important;
-  background-image: var(--sfu-helper-branding-bg-image, none), url("data:image/png;base64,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") !important;
-  background-size: var(--sfu-helper-branding-bg-size, contain), contain !important;
-  background-position: var(--sfu-helper-branding-bg-position, top left), top left !important;
-  background-repeat: var(--sfu-helper-branding-bg-repeat, no-repeat), no-repeat !important;
-  background-color: transparent !important;
-  filter: none !important;
-  mix-blend-mode: normal !important;
-  opacity: 1 !important;
-  visibility: visible !important;
-}
-
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .site-title,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .site-title a,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .actionable-header,
@@ -352,24 +337,24 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .mobile-s
   box-shadow: none !important;
 }
 
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h1,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h2,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h3,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h4,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h5,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h6,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] p,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] li,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h1${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h2${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h3${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h4${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h5${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h6${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] p${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] li${outsideHelper},
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] dd,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] dt,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] label,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] label${outsideHelper},
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] legend,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th {
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th${outsideHelper} {
   color: #e8e2d9 !important;
 }
 
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a${outsideHelper},
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] #page-content a,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] #sysmenu a,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .subnav-wrapper a,
@@ -377,7 +362,7 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .collapsi
   color: #ff7a8a !important;
 }
 
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a:hover,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a${outsideHelper}:hover,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] #page-content a:hover,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .collapsible-heading a:hover {
   color: #ff9aaa !important;
@@ -391,8 +376,8 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .subnav-w
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .subnav-wrapper li.newsec,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] hr,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] table,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td {
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper} {
   border-color: #4a4f55 !important;
 }
 
@@ -409,24 +394,24 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .collapsi
   color: #e8e2d9 !important;
 }
 
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] input,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] select,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] textarea,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] button {
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] input${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] select${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] textarea${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] button${outsideHelper} {
   background-color: #303234 !important;
   color: #f2efe9 !important;
   border-color: #66615a !important;
 }
 
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] input::placeholder,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] textarea::placeholder {
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] input${outsideHelper}::placeholder,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] textarea${outsideHelper}::placeholder {
   color: #b8b1a5 !important;
   opacity: 1 !important;
 }
 
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] input[type="submit"],
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] input[type="button"],
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] button[type="submit"],
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] input${outsideHelper}[type="submit"],
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] input${outsideHelper}[type="button"],
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] button${outsideHelper}[type="submit"],
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .submit {
   background-color: #7f1324 !important;
   color: #ffffff !important;
@@ -463,62 +448,6 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] footer {
 html[data-sfu-helper-dark-reader="on"] [data-sfu-helper-ui],
 html[data-sfu-helper-dark-reader="on"] [data-sfu-helper-ui] * {
   forced-color-adjust: none !important;
-  color-scheme: light !important;
-}
-
-html[data-sfu-helper-dark-reader="on"] #sfu-rmp-menu[data-theme="dark"],
-html[data-sfu-helper-dark-reader="on"] #sfu-rmp-menu[data-theme="dark"] *,
-html[data-sfu-helper-dark-reader="on"] #sfu-course-history-import-widget[data-theme="dark"],
-html[data-sfu-helper-dark-reader="on"] #sfu-course-history-import-widget[data-theme="dark"] * {
-  color-scheme: dark !important;
-}
-
-html[data-sfu-helper-dark-reader="on"] #sfu-rmp-menu {
-  --rmp-panel-bg: #ffffff !important;
-  --rmp-panel-text: #111111 !important;
-  --rmp-muted-text: #555555 !important;
-  --rmp-soft-text: #666666 !important;
-  --rmp-border: #dddddd !important;
-  --rmp-segment-bg: #eeeeee !important;
-  --rmp-segment-button-text: #444444 !important;
-  --rmp-clear-bg: #f5f5f5 !important;
-  --rmp-clear-hover-bg: #eeeeee !important;
-  --rmp-cache-text: #2f6f2f !important;
-  --rmp-shadow: 0 8px 24px rgba(0, 0, 0, 0.22) !important;
-}
-html[data-sfu-helper-dark-reader="on"] #sfu-rmp-menu[data-theme="dark"] {
-  --rmp-panel-bg: #17191d !important;
-  --rmp-panel-text: #f2f4f8 !important;
-  --rmp-muted-text: #b7bfca !important;
-  --rmp-soft-text: #9aa4b2 !important;
-  --rmp-border: #353a43 !important;
-  --rmp-segment-bg: #262a31 !important;
-  --rmp-segment-button-text: #d1d7e0 !important;
-  --rmp-clear-bg: #242832 !important;
-  --rmp-clear-hover-bg: #303642 !important;
-  --rmp-cache-text: #7bd88f !important;
-  --rmp-shadow: 0 8px 26px rgba(0, 0, 0, 0.45) !important;
-}
-html[data-sfu-helper-dark-reader="on"] #sfu-rmp-menu-panel {
-  background: var(--rmp-panel-bg) !important;
-  color: var(--rmp-panel-text) !important;
-  border-color: var(--rmp-border) !important;
-  box-shadow: var(--rmp-shadow) !important;
-}
-html[data-sfu-helper-dark-reader="on"] #sfu-rmp-menu-toggle,
-html[data-sfu-helper-dark-reader="on"] .sfu-rmp-segment button.active {
-  background: #111111 !important;
-  color: #ffffff !important;
-}
-html[data-sfu-helper-dark-reader="on"] .sfu-rmp-menu-label,
-html[data-sfu-helper-dark-reader="on"] .sfu-rmp-disclaimer,
-html[data-sfu-helper-dark-reader="on"] .sfu-rmp-menu-note,
-html[data-sfu-helper-dark-reader="on"] #sfu-rmp-scan-status {
-  color: var(--rmp-muted-text) !important;
-}
-html[data-sfu-helper-dark-reader="on"] .sfu-rmp-menu-title,
-html[data-sfu-helper-dark-reader="on"] .sfu-rmp-help-note strong {
-  color: var(--rmp-panel-text) !important;
 }
 
 html[data-sfu-helper-dark-reader="on"] .sfu-rmp-rating-badge { background: #111111 !important; color: #ffffff !important; }
@@ -547,11 +476,11 @@ html[data-sfu-helper-dark-reader="on"] .sfu-rmp-course-warning-pill { background
    toggling SFU dark mode cannot recolor RMP, score, CourseDiggers, warning,
    or Course R pills. */
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a.sfu-rmp-button-small,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td a.sfu-rmp-button-small,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th a.sfu-rmp-button-small,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper} a.sfu-rmp-button-small,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th${outsideHelper} a.sfu-rmp-button-small,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a.sfu-rmp-rating-badge:not(.missing),
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td a.sfu-rmp-rating-badge:not(.missing),
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th a.sfu-rmp-rating-badge:not(.missing) {
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper} a.sfu-rmp-rating-badge:not(.missing),
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th${outsideHelper} a.sfu-rmp-rating-badge:not(.missing) {
   background: #111111 !important;
   color: #ffffff !important;
   border-color: transparent !important;
@@ -562,29 +491,29 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th a.sfu-
 }
 
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a.sfu-rmp-rating-badge.loading,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td a.sfu-rmp-rating-badge.loading,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th a.sfu-rmp-rating-badge.loading,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper} a.sfu-rmp-rating-badge.loading,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th${outsideHelper} a.sfu-rmp-rating-badge.loading,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a.sfu-cd-pill.loading,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td a.sfu-cd-pill.loading,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th a.sfu-cd-pill.loading {
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper} a.sfu-cd-pill.loading,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th${outsideHelper} a.sfu-cd-pill.loading {
   background: #777777 !important;
   color: #ffffff !important;
 }
 
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a.sfu-rmp-rating-badge.missing,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td a.sfu-rmp-rating-badge.missing,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th a.sfu-rmp-rating-badge.missing,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper} a.sfu-rmp-rating-badge.missing,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th${outsideHelper} a.sfu-rmp-rating-badge.missing,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a.sfu-cd-pill.missing,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td a.sfu-cd-pill.missing,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th a.sfu-cd-pill.missing {
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper} a.sfu-cd-pill.missing,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th${outsideHelper} a.sfu-cd-pill.missing {
   background: #eeeeee !important;
   color: #333333 !important;
   border-color: #cccccc !important;
 }
 
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a.sfu-cd-pill:not(.missing):not(.loading),
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td a.sfu-cd-pill:not(.missing):not(.loading),
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th a.sfu-cd-pill:not(.missing):not(.loading) {
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper} a.sfu-cd-pill:not(.missing):not(.loading),
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th${outsideHelper} a.sfu-cd-pill:not(.missing):not(.loading) {
   background: #3b6ea8 !important;
   color: #ffffff !important;
   border-color: transparent !important;
@@ -593,21 +522,21 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th a.sfu-
 }
 
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a.sfu-rmp-score-pill.green,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td a.sfu-rmp-score-pill.green { background: #2f9e44 !important; color: #ffffff !important; }
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper} a.sfu-rmp-score-pill.green { background: #2f9e44 !important; color: #ffffff !important; }
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a.sfu-rmp-score-pill.yellow,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td a.sfu-rmp-score-pill.yellow { background: #c9a227 !important; color: #ffffff !important; }
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper} a.sfu-rmp-score-pill.yellow { background: #c9a227 !important; color: #ffffff !important; }
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a.sfu-rmp-score-pill.orange,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td a.sfu-rmp-score-pill.orange { background: #dd7f24 !important; color: #ffffff !important; }
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper} a.sfu-rmp-score-pill.orange { background: #dd7f24 !important; color: #ffffff !important; }
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a.sfu-rmp-score-pill.soft-red,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td a.sfu-rmp-score-pill.soft-red { background: #cf5f5f !important; color: #ffffff !important; }
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper} a.sfu-rmp-score-pill.soft-red { background: #cf5f5f !important; color: #ffffff !important; }
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a.sfu-rmp-score-pill.red,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td a.sfu-rmp-score-pill.red { background: #b4232a !important; color: #ffffff !important; }
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper} a.sfu-rmp-score-pill.red { background: #b4232a !important; color: #ffffff !important; }
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a.sfu-rmp-score-pill.unknown,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td a.sfu-rmp-score-pill.unknown { background: #8a8a8a !important; color: #ffffff !important; }
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper} a.sfu-rmp-score-pill.unknown { background: #8a8a8a !important; color: #ffffff !important; }
 
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] button.sfu-course-r-pill,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td button.sfu-course-r-pill,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th button.sfu-course-r-pill {
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper} button.sfu-course-r-pill,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th${outsideHelper} button.sfu-course-r-pill {
   background: #b5121b !important;
   color: #ffffff !important;
   border-color: transparent !important;
@@ -616,8 +545,8 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th button
 }
 
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a.sfu-rmp-course-warning-pill,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td a.sfu-rmp-course-warning-pill,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th a.sfu-rmp-course-warning-pill {
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper} a.sfu-rmp-course-warning-pill,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th${outsideHelper} a.sfu-rmp-course-warning-pill {
   background: #f59e0b !important;
   color: #ffffff !important;
   border-color: #b45309 !important;
@@ -625,49 +554,64 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th a.sfu-
   mix-blend-mode: normal !important;
 }
 
-html[data-sfu-helper-dark-reader="on"] #sfu-course-hover-card {
-  background: #ffffff !important;
-  color: #111827 !important;
-  border-color: rgba(15, 23, 42, 0.14) !important;
-  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.24) !important;
-}
-html[data-sfu-helper-dark-reader="on"] #sfu-course-hover-card .sfu-course-hover-title,
-html[data-sfu-helper-dark-reader="on"] #sfu-course-hover-card .sfu-course-hover-prof-name { color: #111827 !important; }
-html[data-sfu-helper-dark-reader="on"] #sfu-course-hover-card .sfu-course-hover-subtitle,
-html[data-sfu-helper-dark-reader="on"] #sfu-course-hover-card .sfu-course-hover-prof-meta,
-html[data-sfu-helper-dark-reader="on"] #sfu-course-hover-card .sfu-course-hover-note,
-html[data-sfu-helper-dark-reader="on"] #sfu-course-hover-card .sfu-course-hover-empty { color: #667085 !important; }
-html[data-sfu-helper-dark-reader="on"] #sfu-course-hover-card .sfu-course-hover-prof-row,
-html[data-sfu-helper-dark-reader="on"] #sfu-course-hover-card .sfu-course-hover-chance-item,
-html[data-sfu-helper-dark-reader="on"] #sfu-course-hover-card .sfu-course-hover-empty { background: #f9fafb !important; border-color: #e5e7eb !important; }
-
 html[data-sfu-helper-dark-reader="on"] .sfu-coursys-subject-search,
 html[data-sfu-helper-dark-reader="on"] .sfu-coursys-subject-search * {
   color-scheme: dark !important;
 }
-html[data-sfu-helper-dark-reader="on"] .sfu-coursys-subject-search-input {
-  background: #3d3935 !important;
+html[data-sfu-helper-dark-reader="on"] .sfu-coursys-subject-field {
+  background: #313332 !important;
   color: #f2efe9 !important;
-  border: 1px solid #7b7265 !important;
-  border-radius: 3px !important;
-  box-shadow: none !important;
-  outline: none !important;
+  border-color: #716a5d !important;
+  box-shadow: 0 0 5px -2px #626667 !important;
 }
+
+html[data-sfu-helper-dark-reader="on"] .sfu-coursys-subject-field :is(.sfu-coursys-subject-search-input, .sfu-coursys-subject-browse) {
+  background: transparent !important;
+  border: 0 !important;
+  color: inherit !important;
+  box-shadow: none !important;
+}
+
+html[data-sfu-helper-dark-reader="on"] .sfu-coursys-subject-field .sfu-coursys-subject-browse:is(:hover, [aria-expanded="true"]) {
+  background: #55504a !important;
+}
+
 html[data-sfu-helper-dark-reader="on"] .sfu-coursys-subject-search-input::placeholder {
   color: #b8b1a5 !important;
   opacity: 1 !important;
 }
-html[data-sfu-helper-dark-reader="on"] .sfu-coursys-subject-search-input:hover {
-  background: #3d3935 !important;
-  border-color: #8f8475 !important;
+
+/* These CourSys controls use their own palette because the Helper's
+   stylesheet also serves independently themed cards. */
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"]
+  :is(.sfu-coursys-subject-shortcut, .sfu-rmp-score-sort-scope) {
+  background: #303234 !important;
+  border-color: #66615a !important;
 }
-html[data-sfu-helper-dark-reader="on"] .sfu-coursys-subject-search-input:focus {
-  background: #3d3935 !important;
-  color: #ffffff !important;
-  border-color: #b8b1a5 !important;
-  outline: none !important;
-  box-shadow: 0 0 0 1px rgba(184, 177, 165, 0.45) !important;
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"]
+  :is(.sfu-coursys-subject-shortcut-select, .sfu-coursys-subject-pin, .sfu-rmp-score-sort-scope button) {
+  background: transparent !important;
+  color: #e8e2d9 !important;
 }
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"]
+  :is(.sfu-coursys-subject-shortcut-select, .sfu-coursys-subject-pin, .sfu-rmp-score-sort-scope button):is(:hover, :focus-visible) {
+  background: #494a4b !important;
+  color: #fff !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"]
+  :is(.sfu-coursys-subject-shortcut-select[aria-pressed="true"], .sfu-rmp-score-sort-scope button[aria-pressed="true"]) {
+  background: #4a3540 !important;
+  color: #ffdce2 !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"]
+  .sfu-coursys-subject-pin[aria-pressed="true"] {
+  color: #ffb4c1 !important;
+}
+
 html[data-sfu-helper-dark-reader="on"] .sfu-coursys-subject-suggestions {
   background: #3d3935 !important;
   color: #f2efe9 !important;
@@ -773,7 +717,6 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-gosfu-login="true"] .head
 
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-gosfu-login="true"] .header > .heading,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-gosfu-login="true"] .header .brand-title,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-gosfu-login="true"] .header .branding,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-gosfu-login="true"] .header .site_title,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-gosfu-login="true"] .header #site_title {
   background-color: transparent !important;
@@ -881,23 +824,6 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] header:ha
   background-image: none !important;
 }
 
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] #page > header .branding,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] header:has(> .heading .brand-title) .branding {
-  width: 300px !important;
-  height: 46px !important;
-  display: block !important;
-  flex: 0 0 300px !important;
-  background-image: var(--sfu-helper-branding-bg-image, none), url("data:image/png;base64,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") !important;
-  background-size: var(--sfu-helper-branding-bg-size, contain), contain !important;
-  background-position: var(--sfu-helper-branding-bg-position, top left), top left !important;
-  background-repeat: var(--sfu-helper-branding-bg-repeat, no-repeat), no-repeat !important;
-  background-color: transparent !important;
-  filter: none !important;
-  mix-blend-mode: normal !important;
-  opacity: 1 !important;
-  visibility: visible !important;
-}
-
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .site-title,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .site-title a,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .actionable-header,
@@ -923,24 +849,24 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .mobile-s
   box-shadow: none !important;
 }
 
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h1,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h2,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h3,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h4,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h5,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h6,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] p,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] li,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h1${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h2${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h3${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h4${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h5${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] h6${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] p${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] li${outsideHelper},
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] dd,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] dt,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] label,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] label${outsideHelper},
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] legend,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th {
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th${outsideHelper} {
   color: #e8e2d9 !important;
 }
 
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a${outsideHelper},
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] #page-content a,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] #sysmenu a,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .subnav-wrapper a,
@@ -948,7 +874,7 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .collapsi
   color: #ff7a8a !important;
 }
 
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a:hover,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] a${outsideHelper}:hover,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] #page-content a:hover,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .collapsible-heading a:hover {
   color: #ff9aaa !important;
@@ -962,8 +888,8 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .subnav-w
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .subnav-wrapper li.newsec,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] hr,
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] table,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td {
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] th${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] td${outsideHelper} {
   border-color: #4a4f55 !important;
 }
 
@@ -980,24 +906,24 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .collapsi
   color: #e8e2d9 !important;
 }
 
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] input,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] select,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] textarea,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] button {
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] input${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] select${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] textarea${outsideHelper},
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] button${outsideHelper} {
   background-color: #303234 !important;
   color: #f2efe9 !important;
   border-color: #66615a !important;
 }
 
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] input::placeholder,
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] textarea::placeholder {
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] input${outsideHelper}::placeholder,
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] textarea${outsideHelper}::placeholder {
   color: #b8b1a5 !important;
   opacity: 1 !important;
 }
 
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] input[type="submit"],
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] input[type="button"],
-html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] button[type="submit"],
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] input${outsideHelper}[type="submit"],
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] input${outsideHelper}[type="button"],
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] button${outsideHelper}[type="submit"],
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] .submit {
   background-color: #7f1324 !important;
   color: #ffffff !important;
@@ -1032,99 +958,6 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] footer {
 }
 
 `;
-
-  const DEFAULT_SETTINGS = {
-    helperEnabled: true,
-    rmpCourSysEnabled: true,
-    rmpCalendarEnabled: true,
-    rmpOutlinesEnabled: true,
-    rmpGoSfuEnabled: true,
-    rmpMyScheduleEnabled: true,
-    sfuDarkModeEnabled: false
-  };
-
-  let currentSettings = { ...DEFAULT_SETTINGS };
-  let lastShouldEnable = false;
-  let lastAppliedSignature = "";
-  let applying = false;
-
-  function normalizeBoolean(value, fallback) {
-    if (typeof value === "boolean") return value;
-    if (typeof value === "string") {
-      const normalized = value.trim().toLowerCase();
-      if (["true", "on", "1", "yes"].includes(normalized)) return true;
-      if (["false", "off", "0", "no"].includes(normalized)) return false;
-    }
-    return fallback;
-  }
-
-  function normalizeSettings(value = {}) {
-    const merged = { ...DEFAULT_SETTINGS, ...(value || {}) };
-    return {
-      ...merged,
-      helperEnabled: normalizeBoolean(merged.helperEnabled, DEFAULT_SETTINGS.helperEnabled),
-      rmpCourSysEnabled: normalizeBoolean(merged.rmpCourSysEnabled, DEFAULT_SETTINGS.rmpCourSysEnabled),
-      rmpCalendarEnabled: normalizeBoolean(merged.rmpCalendarEnabled, DEFAULT_SETTINGS.rmpCalendarEnabled),
-      rmpOutlinesEnabled: normalizeBoolean(merged.rmpOutlinesEnabled, DEFAULT_SETTINGS.rmpOutlinesEnabled),
-      rmpGoSfuEnabled: normalizeBoolean(merged.rmpGoSfuEnabled, DEFAULT_SETTINGS.rmpGoSfuEnabled),
-      rmpMyScheduleEnabled: normalizeBoolean(merged.rmpMyScheduleEnabled, DEFAULT_SETTINGS.rmpMyScheduleEnabled),
-      sfuDarkModeEnabled: normalizeBoolean(merged.sfuDarkModeEnabled, DEFAULT_SETTINGS.sfuDarkModeEnabled)
-    };
-  }
-
-  function isSfuDomain() {
-    const host = String(location.hostname || "").toLowerCase();
-    return host === "sfu.ca" || host.endsWith(".sfu.ca");
-  }
-
-  function getSfuHelperSiteKey() {
-    const host = String(location.hostname || "").toLowerCase();
-    const path = String(location.pathname || "").toLowerCase();
-
-    if (host === "coursys.sfu.ca") return "coursys";
-    if (host === "myschedule.erp.sfu.ca") return "myschedule";
-    if (host === "sims.erp.sfu.ca" || host === "go.sfu.ca") return "gosfu";
-    if (host === "www.sfu.ca" && path.startsWith("/students/calendar/")) return "calendar";
-    if (host === "www.sfu.ca" && path.startsWith("/outlines.html")) return "outlines";
-    return isSfuDomain() ? "sfu" : "";
-  }
-
-  function isGoSfuLoginPage() {
-    const host = String(location.hostname || "").toLowerCase();
-    const path = String(location.pathname || "/").toLowerCase();
-    return host === "sims.erp.sfu.ca" && (path === "/" || path === "");
-  }
-
-  function isGoSfuPeopleSoftPage() {
-    return getSfuHelperSiteKey() === "gosfu";
-  }
-
-  function getCurrentSiteControl() {
-    const host = String(location.hostname || "").toLowerCase();
-    const path = String(location.pathname || "").toLowerCase();
-
-    if (host === "coursys.sfu.ca") return "rmpCourSysEnabled";
-    if (host === "myschedule.erp.sfu.ca") return "rmpMyScheduleEnabled";
-    if (host === "sims.erp.sfu.ca" || host === "go.sfu.ca") return "rmpGoSfuEnabled";
-    if (host === "www.sfu.ca" && path.startsWith("/students/calendar/")) return "rmpCalendarEnabled";
-    if (host === "www.sfu.ca" && path.startsWith("/outlines.html")) return "rmpOutlinesEnabled";
-    return null;
-  }
-
-  function isSfuDarkModeAllowed(settings) {
-    if (!isSfuDomain()) return false;
-    const siteControl = getCurrentSiteControl();
-
-    // Known supported pages keep their existing per-page safety toggles.
-    // Other SFU subdomains/pages (for example cas.sfu.ca) are controlled
-    // only by the global Helper + SFU dark mode switches.
-    if (!siteControl) return true;
-    return settings[siteControl] !== false;
-  }
-
-  function shouldEnableDarkReader(settings) {
-    return Boolean(settings.helperEnabled && settings.sfuDarkModeEnabled && isSfuDarkModeAllowed(settings));
-  }
 
   function isHelperNode(node) {
     return Boolean(node && node.nodeType === Node.ELEMENT_NODE && node.matches?.(HELPER_UI_SELECTOR));
@@ -1170,13 +1003,6 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] footer {
     }
   }
 
-  function isSfuWwwClfPage() {
-    return location.hostname === "www.sfu.ca" && (
-      location.pathname.toLowerCase().startsWith("/students/calendar/") ||
-      location.pathname.toLowerCase().startsWith("/outlines.html")
-    );
-  }
-
   function makeSfuTextureUrlValue() {
     return `url("${SFU_RED_TEXTURE_URL}")`;
   }
@@ -1206,11 +1032,9 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] footer {
       // accidentally replace it with Dark Reader's generated gray/dark value.
       if (root.style.getPropertyValue("--sfu-helper-site-bg-image")) return;
 
-      if (isGoSfuPeopleSoftPage()) {
-        // Only the root goSFU sign-in page uses the SFU/PeopleSoft red texture.
-        // Do not apply this background override to /psp, /cs, Course Cart, or
-        // other PeopleSoft directories, and do not special-case the header.
-        if (!isGoSfuLoginPage()) return;
+      if (site === "gosfu") {
+        // Apply the texture only to the PeopleSoft sign-in shell.
+        if (!isGoSfuLogin) return;
 
         const candidates = [
           body,
@@ -1243,7 +1067,7 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] footer {
       const backgroundImage = computed.backgroundImage;
       const backgroundColor = computed.backgroundColor;
 
-      if (!isLikelySfuRedTexture(backgroundImage, backgroundColor) && !isSfuWwwClfPage()) return;
+      if (!isLikelySfuRedTexture(backgroundImage, backgroundColor) && !["calendar", "outlines"].includes(site)) return;
 
       const capturedImage = backgroundImage && backgroundImage !== "none"
         ? backgroundImage
@@ -1298,21 +1122,15 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] footer {
       const branding = document.querySelector("#page > header .branding, header > .heading .brand-title .branding, #container > .header .branding");
       if (!branding) return;
       const computed = getComputedStyle(branding);
-      const backgroundImage = computed.backgroundImage;
-      const isCourSys = location.hostname === "coursys.sfu.ca";
-      if (backgroundImage && backgroundImage !== "none") {
-        document.documentElement.style.setProperty("--sfu-helper-branding-bg-image", backgroundImage);
-        document.documentElement.style.setProperty("--sfu-helper-branding-bg-size", computed.backgroundSize || "contain");
-        document.documentElement.style.setProperty("--sfu-helper-branding-bg-position", computed.backgroundPosition || "top left");
-        document.documentElement.style.setProperty("--sfu-helper-branding-bg-repeat", computed.backgroundRepeat || "no-repeat");
-      } else if (isCourSys) {
-        // CourSys renders the SFU wordmark as a CSS background image. If Dark Reader
-        // or a previous injected style has already nulled that background before we
-        // capture it, keep a bundled copy so the logo cannot disappear.
-        document.documentElement.style.setProperty("--sfu-helper-branding-bg-image", `url("${SFU_BRANDING_WORDMARK_FALLBACK_URL}")`);
-        document.documentElement.style.setProperty("--sfu-helper-branding-bg-size", "contain");
-        document.documentElement.style.setProperty("--sfu-helper-branding-bg-position", "top left");
-        document.documentElement.style.setProperty("--sfu-helper-branding-bg-repeat", "no-repeat");
+      if (site === "coursys" && computed.backgroundImage === "none") {
+        branding.dataset.sfuHelperBrandingFallback = "true";
+        document.documentElement.style.setProperty("--sfu-helper-branding-fallback", `url("${SFU_BRANDING_WORDMARK_FALLBACK_URL}")`);
+      } else if (["calendar", "outlines"].includes(site) && computed.backgroundImage !== "none") {
+        const root = document.documentElement;
+        root.style.setProperty("--sfu-helper-branding-bg-image", computed.backgroundImage);
+        root.style.setProperty("--sfu-helper-branding-bg-size", computed.backgroundSize || "contain");
+        root.style.setProperty("--sfu-helper-branding-bg-position", computed.backgroundPosition || "top left");
+        root.style.setProperty("--sfu-helper-branding-bg-repeat", computed.backgroundRepeat || "no-repeat");
       }
     } catch {
       // Cosmetic logo protection should never break supported SFU pages.
@@ -1364,157 +1182,89 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] footer {
     }
   }
 
-  function clearAntiFlash() {
-    try {
-      const root = document.documentElement;
-      if (!root) return;
-      delete root.dataset.sfuHelperAntiflash;
-      delete root.dataset.sfuHelperAntiflashSite;
-      const inline = document.getElementById("sfu-helper-antiflash-inline");
-      if (inline) inline.remove();
-      root.style.removeProperty("color-scheme");
-      root.style.removeProperty("background-color");
-    } catch {
-      // Anti-flash cleanup should never break supported pages.
-    }
-  }
+  let enabled = false;
+  let documentReady = false;
+  let settingsRevision = 0;
+  let currentSettings;
 
-  function setPageFlag(enabled) {
-    try {
-      document.documentElement.dataset.sfuHelperDarkReader = enabled ? "on" : "off";
-      const siteKey = getSfuHelperSiteKey();
-      if (siteKey) document.documentElement.dataset.sfuHelperSite = siteKey;
-      else delete document.documentElement.dataset.sfuHelperSite;
-      if (enabled && isGoSfuLoginPage()) document.documentElement.dataset.sfuHelperGosfuLogin = "true";
-      else delete document.documentElement.dataset.sfuHelperGosfuLogin;
-      clearAntiFlash();
-    } catch {
-      // Some transient frames can reject DOM writes while navigating.
-    }
-    setNativeHeaderDarkFix(enabled && (!isGoSfuPeopleSoftPage() || isGoSfuLoginPage()));
-  }
+  function applyDarkReader() {
+    if (!documentReady) return;
+    const root = document.documentElement;
+    if (!root) return;
 
-  function disableDarkReader() {
-    if (!window.DarkReader) return;
-    try {
-      if (typeof window.DarkReader.auto === "function") window.DarkReader.auto(false);
-      if (typeof window.DarkReader.disable === "function" && (!window.DarkReader.isEnabled || window.DarkReader.isEnabled())) {
-        window.DarkReader.disable();
-      }
-    } catch {
-      // Dark mode should never break the SFU page.
-    }
-  }
-
-  function enableDarkReader() {
-    if (!window.DarkReader || typeof window.DarkReader.enable !== "function") return;
-    try {
-      markHelperUi(document);
-      captureNativeSiteBackground();
-      if (!isGoSfuPeopleSoftPage()) {
-        captureNativeHeaderBackground();
-        captureNativeBrandingBackground();
-      }
-      configureDarkReaderFetch();
-      window.DarkReader.enable(DARK_READER_OPTIONS, DARK_READER_FIXES);
-    } catch {
-      // Dark mode should never break the SFU page.
-    }
-  }
-
-  function getDarkReaderApplySignature(settings, enabled) {
-    return [
-      enabled ? "on" : "off",
-      settings.helperEnabled ? "1" : "0",
-      settings.sfuDarkModeEnabled ? "1" : "0",
-      getCurrentSiteControl() || "",
-      getSfuHelperSiteKey() || "",
-      isGoSfuLoginPage() ? "login" : "page"
-    ].join("|");
-  }
-
-  function applyDarkReader(settings = currentSettings) {
-    if (applying) return;
-    applying = true;
-    try {
-      const nextShouldEnable = shouldEnableDarkReader(settings);
-      const signature = getDarkReaderApplySignature(settings, nextShouldEnable);
-      if (signature === lastAppliedSignature) {
-        setPageFlag(nextShouldEnable);
-        return;
-      }
-      lastAppliedSignature = signature;
-      lastShouldEnable = nextShouldEnable;
-      if (nextShouldEnable) enableDarkReader();
-      else disableDarkReader();
-      setPageFlag(nextShouldEnable);
-    } finally {
-      applying = false;
-    }
-  }
-
-  async function readSettings() {
-    try {
-      if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
-        const stored = await chrome.storage.local.get(SETTINGS_KEY);
-        if (stored && stored[SETTINGS_KEY]) {
-          const normalized = normalizeSettings(stored[SETTINGS_KEY]);
-          try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(normalized)); } catch {}
-          return normalized;
+    finishAntiFlash();
+    const nextEnabled = shouldEnable(currentSettings);
+    if (!usesDarkReader) {
+      enabled = nextEnabled;
+    } else if (nextEnabled !== enabled) {
+      try {
+        if (nextEnabled) {
+          // Capture the original styles after removing the temporary first-paint
+          // rules and before Dark Reader modifies the page.
+          markHelperUi(document);
+          if (isClfSite || isGoSfuLogin) captureNativeSiteBackground();
+          if (isClfSite) {
+            captureNativeHeaderBackground();
+            captureNativeBrandingBackground();
+          }
+          configureDarkReaderFetch();
+          window.DarkReader?.enable(DARK_READER_OPTIONS, DARK_READER_FIXES);
+        } else {
+          window.DarkReader?.disable();
         }
+        enabled = window.DarkReader?.isEnabled() === true;
+      } catch {
+        // Dark mode must not interrupt page navigation or settings updates.
       }
-    } catch {
-      // Fall back to localStorage below.
     }
 
-    try {
-      return normalizeSettings(JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}"));
-    } catch {
-      return normalizeSettings({});
-    }
+    root.dataset.sfuHelperDarkReader = enabled ? "on" : "off";
+    root.dataset.sfuHelperSite = site;
+    if (enabled && isGoSfuLogin) root.dataset.sfuHelperGosfuLogin = "true";
+    else delete root.dataset.sfuHelperGosfuLogin;
+    setNativeHeaderDarkFix(enabled && (isClfSite || isGoSfuLogin));
   }
 
-  async function initDarkReaderController() {
-    currentSettings = await readSettings();
-    captureNativeSiteBackground();
-    if (!isGoSfuPeopleSoftPage()) captureNativeHeaderBackground();
-    applyDarkReader(currentSettings);
+  function updateSettings(settings) {
+    settingsRevision++;
+    currentSettings = settings;
+    cacheSettings(settings);
+    applyDarkReader();
   }
 
-  if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
-    chrome.storage.onChanged.addListener((changes, areaName) => {
-      if (areaName !== "local") return;
-      const change = changes[SETTINGS_KEY];
-      if (!change || !change.newValue) return;
-      currentSettings = normalizeSettings(change.newValue);
-      try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(currentSettings)); } catch {}
-      applyDarkReader(currentSettings);
+  if (typeof chrome !== "undefined") {
+    chrome.storage?.onChanged?.addListener((changes, areaName) => {
+      if (areaName === "local" && changes[settingsKey]) {
+        updateSettings(changes[settingsKey].newValue);
+      }
     });
-  }
 
-  if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage) {
-    chrome.runtime.onMessage.addListener((message) => {
-      if (!message || typeof message !== "object") return false;
-      if (message.type === "SFU_RMP_SETTINGS_UPDATED" && message.settings) {
-        currentSettings = normalizeSettings(message.settings);
-        try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(currentSettings)); } catch {}
-        applyDarkReader(currentSettings);
+    chrome.runtime?.onMessage?.addListener((message) => {
+      if (message?.type === "SFU_RMP_SETTINGS_UPDATED" && message.settings) {
+        updateSettings(message.settings);
       }
       return false;
     });
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => {
-      startHelperUiMarker();
-      initDarkReaderController();
-    }, { once: true });
-  } else {
-    startHelperUiMarker();
-    initDarkReaderController();
+  async function start() {
+    if (usesDarkReader) startHelperUiMarker();
+    const settings = await initialSettings;
+    documentReady = true;
+    if (settingsRevision === 0) updateSettings(settings);
+    else applyDarkReader();
   }
 
-  window.addEventListener("pageshow", () => {
-    if (lastShouldEnable !== shouldEnableDarkReader(currentSettings)) applyDarkReader(currentSettings);
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start, { once: true });
+  } else {
+    start();
+  }
+
+  window.addEventListener("pageshow", async (event) => {
+    if (!event.persisted) return;
+    const revision = settingsRevision;
+    const settings = await readSettings();
+    if (revision === settingsRevision) updateSettings(settings);
   });
 })();

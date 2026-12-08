@@ -24,9 +24,9 @@ const data = [
 ];
 let result = api.predictInstructors(data, 'Spring 2027', 'Burnaby', now);
 assert.equal(result.candidates[0].name, 'Recent Spring');
-assert.equal(result.candidates.length, 2);
+assert.equal(result.candidates.length, 3);
 assert(result.candidates[0].weight > result.candidates[1].weight);
-assert.equal(result.termCount, 3);
+assert.equal(result.sameSeasonTermCount, 3);
 assert.equal(result.seasonalHistory, true);
 assert.equal(api.predictInstructors(data, 'Fall 2026', '', now), null);
 assert.equal(api.predictInstructors(data, 'Spring 2025', '', now), null);
@@ -62,12 +62,19 @@ const seasonalTeachers = [
 const fallForecast = api.predictInstructors(seasonalTeachers, 'Fall 2027', '', now);
 const winterForecast = api.predictInstructors(seasonalTeachers, 'Winter 2027', '', now);
 assert.equal(fallForecast.candidates[0].name, 'Fall Teacher');
-assert.equal(fallForecast.candidates.length, 1);
+assert.equal(fallForecast.candidates.length, 2);
 assert.equal(fallForecast.candidates[0].offerings, 6);
 assert.equal(winterForecast.candidates[0].name, 'Winter Teacher');
-assert.equal(winterForecast.candidates.length, 1);
+assert.equal(winterForecast.candidates.length, 2);
 assert.equal(winterForecast.candidates[0].offerings, 5);
 assert.equal(api.parseTerm('2027 Winter').id, api.parseTerm('2027 Spring').id);
+const sparseForecast = api.predictInstructors([
+  { name: 'Stale Spring Teacher', offeringHistory: [offering('Spring 2018')] },
+  { name: 'Recent Other Season', offeringHistory: [offering('Fall 2026'), offering('Summer 2026')] }
+], 'Spring 2027', 'Burnaby', now);
+assert.equal(sparseForecast.candidates[0].name, 'Recent Other Season');
+assert.equal(sparseForecast.evidence, 'Limited');
+assert.equal(sparseForecast.sameSeasonTermCount, 1);
 const noSummerHistory = api.predictInstructors(seasonalTeachers, 'Summer 2027', '', now);
 assert.equal(noSummerHistory.seasonalHistory, false);
 assert.equal(noSummerHistory.evidence, 'Limited');

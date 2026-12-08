@@ -62,8 +62,19 @@ test('Crowdmark: no export scrolling, including lazy images and pages outside th
  const event=p.waitForEvent('download');await p.locator('[data-action="work"]').evaluate(b=>b.click());const d=await event;const pixels=await pdfPixels(p,fs.readFileSync(await d.path()));assert.match(pixels.info,/Pages:\s+2/);
  assert.deepEqual(await p.evaluate(()=>({calls:__scrollCalls,same:scrollX===__exportStart.x&&scrollY===__exportStart.y})),{calls:0,same:true});await p.close();
 });
-test('Crowdmark: native white cards, rounded shadows, colored scores and question labels survive PDF rendering',async()=>{
- const p=await page('/student/assessments/work-a');const native=await p.locator('.score-view__page-container').first().screenshot();
+test('Crowdmark: native cards, shadows and scores survive dark mode and PDF rendering',async()=>{
+ const p=await page('/student/assessments/work-a');const paper=p.locator('.score-view__page-container').first();
+ await p.addStyleTag({content:'.score-view__page-container { background: white }'});
+ await paper.locator('img').evaluate(img=>img.decode());
+ const native=await paper.screenshot();
+ const paperColors=()=>paper.evaluate(node=>[node,...node.querySelectorAll('.comment__preview,.processed-text,.cm-points')].map(el=>{
+  const computed=getComputedStyle(el);return [computed.backgroundColor,computed.color,computed.boxShadow];
+ }));
+ const originalColors=await paperColors();
+ await p.addStyleTag({path:path.join(ROOT,'appearance/crowdmark-dark.css')});
+ await p.evaluate(()=>Object.assign(document.documentElement.dataset,{sfuHelperDarkReader:'on',sfuHelperSite:'crowdmark'}));
+ assert.equal(await p.locator('.cm-assignment__header').evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(36, 40, 47)');
+ assert.deepEqual(await paperColors(),originalColors);
  const result=await download(p,'work'),rendered=await pdfPixels(p,result.bytes);
  const differences=await p.evaluate(async({native,pdf})=>{
   async function read(data){const image=await createImageBitmap(await(await fetch('data:image/png;base64,'+data)).blob());const c=document.createElement('canvas');c.width=image.width;c.height=image.height;const x=c.getContext('2d');x.drawImage(image,0,0);return x;}

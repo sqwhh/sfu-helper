@@ -285,14 +285,8 @@ a[data-sfu-rmp-skeleton]::after {
   text-decoration: none !important;
 }
 
-.sfu-instructor-prediction-chance {
-  color: inherit !important;
-  font-size: .85em;
-  font-style: normal;
-  white-space: nowrap;
-}
-
-html[data-sfu-helper-dark-reader="on"] .sfu-instructor-prediction {
+#sfu-course-hover-card[data-theme="dark"] .sfu-instructor-prediction,
+html[data-sfu-helper-dark-reader="on"] .sfu-instructor-prediction:not(#sfu-course-hover-card *) {
   color: #9ca3af !important;
 }
 
@@ -526,9 +520,6 @@ html[data-sfu-helper-dark-reader="on"] .sfu-instructor-prediction {
 }
 
 #sfu-course-hover-card .sfu-course-forecast-list li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
   padding: 8px 0;
   border-bottom: 1px solid var(--sfu-course-card-border, #cbd5e1);
 }
@@ -539,19 +530,12 @@ html[data-sfu-helper-dark-reader="on"] .sfu-instructor-prediction {
   overflow-wrap: anywhere;
 }
 
-#sfu-course-hover-card .sfu-course-forecast-list li > div > span,
-#sfu-course-hover-card .sfu-course-forecast-share small {
+#sfu-course-hover-card .sfu-course-forecast-list li > div > span {
   display: block;
   color: var(--sfu-course-card-muted, #64748b);
   font-size: 9px;
   font-weight: normal;
   line-height: 1.5;
-}
-
-#sfu-course-hover-card .sfu-course-forecast-share {
-  text-align: right;
-  font-size: 15px;
-  font-weight: 800;
 }
 
 #sfu-course-hover-card .sfu-course-term-campus-copy {
@@ -1006,12 +990,9 @@ html.sfu-course-side-visible #courses_wrapper { max-width: 100%; overflow-x: aut
 #sfu-course-hover-card .sfu-prerequisite-source:hover { color:inherit; text-decoration:none; }
 .sfu-prerequisite-source-arrow { opacity:.65; }
 .sfu-prerequisite-source:is(:hover, :focus-visible) .sfu-prerequisite-source-arrow { opacity:1; }
-#sfu-course-hover-card[data-theme="dark"] .sfu-prerequisite-condition[data-state="met"],
-html[data-sfu-helper-dark-reader="on"] .sfu-prerequisite-condition[data-state="met"] { color:#7bdaab; background:rgba(57,174,115,.15); }
-#sfu-course-hover-card[data-theme="dark"] .sfu-prerequisite-condition[data-state="unmet"],
-html[data-sfu-helper-dark-reader="on"] .sfu-prerequisite-condition[data-state="unmet"] { color:#ff9ba7; background:rgba(219,81,103,.16); }
-#sfu-course-hover-card[data-theme="dark"] .sfu-prerequisite-condition[data-state="unknown"],
-html[data-sfu-helper-dark-reader="on"] .sfu-prerequisite-condition[data-state="unknown"] { color:#efc670; background:rgba(205,151,39,.16); }
+#sfu-course-hover-card[data-theme="dark"] .sfu-prerequisite-condition[data-state="met"] { color:#7bdaab; background:rgba(57,174,115,.15); }
+#sfu-course-hover-card[data-theme="dark"] .sfu-prerequisite-condition[data-state="unmet"] { color:#ff9ba7; background:rgba(219,81,103,.16); }
+#sfu-course-hover-card[data-theme="dark"] .sfu-prerequisite-condition[data-state="unknown"] { color:#efc670; background:rgba(205,151,39,.16); }
 
 #sfu-course-hover-card[data-theme="dark"] .sfu-prerequisite-summary[data-state="met"] > strong { color:#7bdaab; }
 #sfu-course-hover-card[data-theme="dark"] .sfu-prerequisite-summary[data-state="unmet"] > strong { color:#ff9ba7; }
@@ -1152,4 +1133,162 @@ html[data-sfu-helper-dark-reader="on"] .sfu-outline-loading :is(.sfu-outline-loa
   width: min(72%, 26px);
   border-radius: 4px 4px 0 0;
   background: var(--sfu-course-card-accent);
+}
+
+#sfu-course-hover-card .sfu-course-season {
+  position: relative;
+  align-items: flex-start;
+  text-align: left;
+  font-family: inherit;
+  text-transform: none;
+  cursor: pointer;
+}
+#sfu-course-hover-card .sfu-course-season:disabled { cursor: default; }
+#sfu-course-hover-card .sfu-course-season:enabled::after {
+  content: "⌄";
+  position: absolute;
+  top: 3px;
+  right: 8px;
+  font-size: 13px;
+}
+#sfu-course-hover-card .sfu-course-season[aria-expanded="true"]::after { transform: rotate(180deg); }
+#sfu-course-hover-card .sfu-offering-link { color: inherit; text-decoration: none; }
+#sfu-course-hover-card .sfu-offering-link strong::after { content: " ↗"; font-size: .8em; }
+#sfu-course-hover-card .sfu-offering-link:hover strong { text-decoration: underline; }
+#sfu-course-hover-card :is(.sfu-course-season:enabled:hover, .sfu-course-season[aria-expanded="true"], .sfu-offering-link:focus-visible) {
+  outline: 2px solid var(--sfu-course-card-accent);
+  outline-offset: -2px;
+}
+
+/* Isolate the chart from Calendar's list indentation and item spacing. */
+#sfu-course-hover-card .sfu-cd-distribution-head { align-items: baseline; line-height: 1.4; }
+#sfu-course-hover-card .sfu-cd-distribution ul {
+  margin: 10px 0 0;
+  padding: 0;
+  gap: 2px;
+  width: 100%;
+}
+#sfu-course-hover-card .sfu-cd-distribution ul > li {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: none;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 14px 68px 15px;
+  line-height: 1;
+  text-align: center;
+}
+#sfu-course-hover-card .sfu-cd-distribution li::before,
+#sfu-course-hover-card .sfu-cd-distribution li::after { content: none; }
+
+#sfu-course-hover-card .sfu-cd-distribution { container-type: inline-size; }
+@container (max-width: 270px) {
+  #sfu-course-hover-card .sfu-cd-grade-percent { font-size: 7px; letter-spacing: -.2px; }
+}
+
+#sfu-course-hover-card .current-section { container-type: inline-size; }
+
+#sfu-course-hover-card .sfu-current-instructor-panel {
+  margin-top: 7px;
+  padding: 11px;
+  border: 1px solid var(--sfu-course-card-border);
+  border-radius: 12px;
+  background: var(--sfu-course-card-strong);
+}
+
+#sfu-course-hover-card .current-section .sfu-current-instructor-card {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+#sfu-course-hover-card .current-section .sfu-current-instructor-card:hover {
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+}
+
+#sfu-course-hover-card .sfu-current-instructor-card:hover .sfu-course-hover-prof-name {
+  text-decoration: underline;
+}
+
+#sfu-course-hover-card .sfu-current-instructor-card .sfu-course-hover-prof-info {
+  gap: 9px;
+}
+
+#sfu-course-hover-card .sfu-current-instructor-card .sfu-course-hover-prof-title-line {
+  flex-wrap: nowrap;
+}
+
+#sfu-course-hover-card .sfu-current-instructor-card .sfu-course-hover-prof-name {
+  flex: 1 1 auto;
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+#sfu-course-hover-card .sfu-current-instructor-card .sfu-course-hover-prof-name::after {
+  content: " ↗";
+  color: var(--sfu-course-card-muted);
+  font-size: .8em;
+}
+
+#sfu-course-hover-card .sfu-current-instructor-score {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  color: var(--sfu-course-card-muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+#sfu-course-hover-card .sfu-current-instructor-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+#sfu-course-hover-card .sfu-current-instructor-metric {
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--sfu-course-card-border);
+  border-radius: 8px;
+  background: var(--sfu-course-card-strong);
+  color: var(--sfu-course-card-muted);
+  font-size: 10px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+#sfu-course-hover-card .sfu-current-instructor-metric strong {
+  color: var(--sfu-course-card-text);
+  font-size: 13px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+#sfu-course-hover-card .sfu-current-instructor-card .sfu-course-hover-source-badge {
+  color: var(--sfu-course-card-muted);
+  text-transform: none;
+}
+
+@container (max-width: 275px) {
+  #sfu-course-hover-card .sfu-current-instructor-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+#sfu-course-hover-card .sfu-instructor-ratings {
+  color: var(--sfu-course-card-text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+
+#sfu-course-hover-card .sfu-rmp-scope-skeleton:not([data-sfu-rmp-skeleton]),
+#sfu-course-hover-card [data-course-card-section="rankings"]:has(> .sfu-rmp-scope-skeleton[data-sfu-rmp-skeleton])
+  > :not(.sfu-course-hover-toolbar, .sfu-rmp-scope-skeleton) {
+  display: none;
 }

@@ -216,11 +216,14 @@
 </div>
 </div>
 <div class="sub-setting" data-setting-item="" data-search-text="course ranking top bottom unrated missing professor score">
-<div>
+<div id="course-rank-hide-unrated-description">
 <span class="micro-label">Ranked lists</span>
 <p>Show only scored professors in the Top and Bottom lists when enabled.</p>
 </div>
-<label class="setting-checkbox"><input id="course-rank-hide-unrated" type="checkbox"/><span>Hide unrated professors</span></label>
+<div aria-label="Hide unrated professors" aria-describedby="course-rank-hide-unrated-description" class="segment two" data-control="courseRankHideUnrated" role="group">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
 </div>
 </div>
 </details>
@@ -296,7 +299,7 @@
 <label>SFU dark mode</label>
 <p>Enable Dark Reader styling on sfu.ca pages, including CAS, CourSys, goSFU, Calendar, and Outlines.</p>
 </div>
-<div aria-label="SFU dark mode" class="segment mini" data-control="sfuDarkModeEnabled" role="group" title="Enable Dark Reader across sfu.ca subdomains, including CAS.">
+<div aria-label="SFU dark mode" class="segment mini" data-control="sfuDarkModeEnabled" role="group" title="Darken SFU sites, Canvas, Crowdmark, and CourseDiggers.">
 <button data-value="on" type="button">On</button>
 <button data-value="off" type="button">Off</button>
 </div>

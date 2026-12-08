@@ -1,0 +1,85 @@
+/* Crowdmark captures the computed styles of paper, marks, and answer sheets
+   for PDF export. Theme the UI around them with screen-only rules. */
+@media screen {
+  @scope (html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="crowdmark"]) to
+    (:is(.score-view__page-container, .submitted-page, .annotation-capture, .cm-comment, .cm-multiple-choice__interaction-layer)) {
+    :scope {
+      --sfu-cm-dark-page: #191b1f;
+      --sfu-cm-dark-panel: #24282f;
+      --sfu-cm-dark-control: #303640;
+      --sfu-cm-dark-text: #e6ebf1;
+      --sfu-cm-dark-muted: #b9c4d0;
+      --sfu-cm-dark-link: #91d2f4;
+      --sfu-cm-dark-border: #4d5866;
+    }
+
+    body,
+    :is(.crowdmark-application, .main-wrapper, .main-content-wrapper, .cm-assignment, .assigned-submit,
+        .assigned-submit__submission-review, .assigned-submit__question) {
+      background-color: var(--sfu-cm-dark-page) !important;
+    }
+
+    :is(.sign-in .panel, .main-topbar, .mobile-topbar, .student-sidenav, .cm-assignment__header, .student-panel, .courses__card,
+        .ember-basic-dropdown-content, .cm-modal__content, #sfu-cm-course-dialog, .sfu-cm-status-wrap) {
+      background-color: var(--sfu-cm-dark-panel) !important;
+      color: var(--sfu-cm-dark-text) !important;
+      border-color: var(--sfu-cm-dark-border) !important;
+    }
+
+    :is(.main-header, .student-assessment-list, .score-view__summary,
+        .assigned-submit__submission-review, .courses__card) :is(h1, h2, h3, p, th, td, label),
+    :is(.student-sidenav__heading, .total-score__total-points, .total-score__score-percentage) {
+      color: var(--sfu-cm-dark-text) !important;
+      border-color: var(--sfu-cm-dark-border) !important;
+    }
+
+    :is(.u-lighter-text, .pretty-date, .total-score__score-breakdown) {
+      color: var(--sfu-cm-dark-muted) !important;
+    }
+
+    a:not(.button, .badge, .courses__card) {
+      color: var(--sfu-cm-dark-link) !important;
+    }
+
+    :is(.main-topbar__breadcrumb > div, .sign-in__institution-explainer, .inline-label__label,
+        .select2-selection__rendered, .select2-selection__placeholder, .assigned-submit__question > .processed-text) {
+      color: var(--sfu-cm-dark-text) !important;
+    }
+
+    .sign-in .callout--info {
+      background-color: #203747 !important;
+      color: #c7e7fb !important;
+      border-color: #49718b !important;
+    }
+
+    .student-panel :is(.u-success-text, .badge--success) {
+      color: #83e2ba !important;
+    }
+
+    .student-panel .badge--success {
+      background-color: #183d32 !important;
+    }
+
+    .select2-results__option[aria-selected="true"],
+    .select2-results__option--highlighted {
+      background-color: #345675 !important;
+      color: #fff !important;
+    }
+
+    :is(.select2-selection, .select2-dropdown, .link--button, .button:not(.button--primary), select, input:not([type="radio"], [type="checkbox"]), textarea) {
+      color-scheme: dark;
+      background-color: var(--sfu-cm-dark-control) !important;
+      color: var(--sfu-cm-dark-text) !important;
+      border-color: var(--sfu-cm-dark-border) !important;
+    }
+
+    :is(.link--button, .button:not(.button--primary)):hover {
+      background-color: var(--sfu-cm-dark-border) !important;
+    }
+
+    :is(a[href], button, input, select, textarea):focus-visible {
+      outline: 2px solid var(--sfu-cm-dark-link) !important;
+      outline-offset: 2px;
+    }
+  }
+}

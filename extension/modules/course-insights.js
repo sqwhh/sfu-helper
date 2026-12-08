@@ -186,30 +186,37 @@
       }
       histories.push({ professor, name, records });
     }
-    // Season is the first filter, not a small bonus on lifetime teaching counts.
-    // Only fall back to other seasons when this course has no same-season history.
-    const seasonalHistory = histories.some(({ records }) => records.some(({ term }) => term.season === target.season));
+    const sameSeasonTerms = new Set(histories.flatMap(({ records }) => records
+      .filter(({ term }) => term.season === target.season).map(({ term }) => term.id)));
+    const recentSameSeasonTerms = new Set(histories.flatMap(({ records }) => records
+      .filter(({ term }) => term.season === target.season && now.sortValue - term.sortValue <= 12)
+      .map(({ term }) => term.id)));
+    const seasonalHistory = sameSeasonTerms.size > 0;
+    const otherSeasonWeight = 1 / (1 + 2 * recentSameSeasonTerms.size);
     for (const { professor, name, records } of histories) {
-      const relevant = seasonalHistory ? records.filter(({ term }) => term.season === target.season) : records;
       let weight = 0;
-      let sameSeason = 0;
       let latest = null;
-      for (const { term, offeringCampus, key } of relevant) {
+      const matchingTerms = new Set();
+      for (const { term, offeringCampus, key } of records) {
         observedTerms.add(term.id);
         observedOfferings.add(key);
         const campusWeight = campus && offeringCampus === campus ? 1.5 : 1;
-        weight += Math.pow(0.5, (now.sortValue - term.sortValue) / 6) * campusWeight;
-        if (term.season === target.season) sameSeason++;
+        const sameSeason = term.season === target.season;
+        weight += Math.pow(0.5, (now.sortValue - term.sortValue) / 6) *
+          campusWeight * (sameSeason ? 1 : otherSeasonWeight);
+        if (sameSeason) matchingTerms.add(term.id);
         if (!latest || term.sortValue > latest.sortValue) latest = term;
       }
-      if (weight) candidates.push({ name, profileUrl: professor.profileUrl || "", weight, offerings: relevant.length, sameSeason, latestTerm: latest?.label || "" });
+      if (weight) candidates.push({ name, profileUrl: professor.profileUrl || "", weight, offerings: records.length,
+        sameSeason: matchingTerms.size, latestTerm: latest?.label || "" });
     }
     const totalWeight = candidates.reduce((sum, item) => sum + item.weight, 0);
     candidates.sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name));
     candidates.forEach((item) => { item.share = Math.round(item.weight / totalWeight * 100); });
     return {
       target, campus, candidates, seasonalHistory, termCount: observedTerms.size, offeringCount: observedOfferings.size,
-      evidence: !seasonalHistory || observedTerms.size < 3 || !candidates.length || candidates[0].share < 45 ? "Limited" : "Moderate"
+      sameSeasonTermCount: sameSeasonTerms.size,
+      evidence: recentSameSeasonTerms.size < 3 || !candidates.length || candidates[0].share < 45 ? "Limited" : "Moderate"
     };
   }
 

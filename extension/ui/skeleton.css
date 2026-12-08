@@ -18,7 +18,8 @@ a[data-sfu-rmp-skeleton]::after {
   animation: sfu-rmp-shimmer 1.6s linear infinite;
 }
 
-:is([data-theme="dark"], html[data-sfu-helper-dark-reader="on"]) .sfu-rmp-skeleton-shape,
+[data-theme="dark"] .sfu-rmp-skeleton-shape,
+html[data-sfu-helper-dark-reader="on"] .sfu-rmp-skeleton-shape:not([data-theme="light"] *),
 :is([data-theme="dark"], html[data-sfu-helper-dark-reader="on"]) a[data-sfu-rmp-skeleton]::after {
   --sfu-skeleton-base: #384254;
   --sfu-skeleton-light: #536176;

@@ -18,11 +18,10 @@ html[data-sfu-helper-antiflash="dark"] *::after {
 }
 
 
-/* Generic SFU subdomains/pages, including CAS: prevent first white paint
-   before Dark Reader fully applies. Specific supported pages still get the
-   stronger page-specific rules below. */
+/* Generic SFU pages and the CAS login shell. */
 html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="sfu"],
-html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="sfu"] body {
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="sfu"] body,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="cas"] body.login {
   background-color: #171818 !important;
   color: #e8e2d9 !important;
 }
@@ -33,7 +32,9 @@ html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="sfu"] #pa
 html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="sfu"] main,
 html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="sfu"] .main,
 html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="sfu"] .container,
-html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="sfu"] .content {
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="sfu"] .content,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="cas"] body.login .sfu-header > .row,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="cas"] body.login .card.sfu-login-form {
   background-color: #232525 !important;
   color: #e8e2d9 !important;
 }
@@ -82,17 +83,6 @@ html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="coursys"]
   color: #e8e2d9 !important;
 }
 
-html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="coursys"] #page > header .branding,
-html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="coursys"] header:has(> .heading .brand-title) .branding {
-  width: 300px !important;
-  height: 46px !important;
-  display: block !important;
-  visibility: visible !important;
-  opacity: 1 !important;
-  filter: none !important;
-  mix-blend-mode: normal !important;
-}
-
 /* goSFU: only neutralize the first paint. The real login texture/header
    rules are applied later by sfu-dark-reader.js. */
 html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="gosfu"],
@@ -107,5 +97,16 @@ html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="gosfu"] #
 html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="gosfu"] #ptifrmtgtframe,
 html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="gosfu"] .PSPAGECONTAINER {
   background-color: #232525 !important;
+  color: #e8e2d9 !important;
+}
+
+/* The legacy sign-in mastheads otherwise briefly show their light gradients. */
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="gosfu"] #container > .header,
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="cas"] body.login .sfu-header > .row {
+  background-image: none !important;
+}
+
+html[data-sfu-helper-antiflash="dark"][data-sfu-helper-antiflash-site="myschedule"] .custom_header .demoHeader {
+  background: #232525 !important;
   color: #e8e2d9 !important;
 }
