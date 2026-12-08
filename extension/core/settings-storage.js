@@ -17,9 +17,17 @@ globalThis.SFUSettingsStorage = (() => {
   ];
 
   function appearance(settings) {
-    return Object.fromEntries(appearanceFields
-      .filter(field => typeof settings?.[field] === "boolean")
-      .map(field => [field, settings[field]]));
+    const preferences = {};
+    for (const field of appearanceFields) {
+      const value = settings?.[field];
+      if (typeof value === "boolean") preferences[field] = value;
+      else if (typeof value === "string") {
+        const normalized = value.trim().toLowerCase();
+        if (["true", "on", "1", "yes"].includes(normalized)) preferences[field] = true;
+        if (["false", "off", "0", "no"].includes(normalized)) preferences[field] = false;
+      }
+    }
+    return preferences;
   }
 
   async function send(message) {

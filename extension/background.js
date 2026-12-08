@@ -202,9 +202,13 @@ function scalarPreference(value) {
 
 function splitSettings(settings) {
   const entries = Object.entries(settings || {}).filter(([key]) => !REMOVED_SETTINGS_FIELDS.includes(key));
+  const academicSettings = Object.fromEntries(entries.filter(([key]) => academicFields.has(key)));
+  if (academicSettings.takenCourseCreditCatalog === undefined && academicSettings.courseCreditCatalog !== undefined) {
+    academicSettings.takenCourseCreditCatalog = academicSettings.courseCreditCatalog;
+  }
   return {
     publicSettings: Object.fromEntries(entries.filter(([key, value]) => publicPreferenceFields.has(key) && scalarPreference(value))),
-    academicSettings: Object.fromEntries(entries.filter(([key]) => academicFields.has(key)))
+    academicSettings
   };
 }
 
@@ -225,7 +229,10 @@ async function state() {
 
   const { publicSettings, academicSettings } = splitSettings(local[settingsKey]);
   const extras = Object.fromEntries([...protectedKeys].filter(key => local[key] !== undefined).map(key => [key, local[key]]));
-  const carried = { ...store, settings: { ...academicSettings, ...store.settings }, extras: { ...extras, ...store.extras } };
+  const carried = {
+    ...store, hadLegacySettings: local[settingsKey] !== undefined,
+    settings: { ...academicSettings, ...store.settings }, extras: { ...extras, ...store.extras }
+  };
   await SFUAcademicStore.write(carried);
   const verified = await SFUAcademicStore.read();
   if (JSON.stringify(verified) !== JSON.stringify(carried)) throw new Error("Storage migration verification failed");
@@ -408,17 +415,20 @@ const routes = new Map([
     if (typeof raw !== "string" || raw.length > 4 * 1024 * 1024) return rejectRequest();
     const current = await state();
     // Existing extension settings or a deletion take precedence over old mirrors.
-    if (current.hasSettings || current.store.deleted || revisionFor(current.store)) return { ok: true };
+    if (current.store.hadLegacySettings || current.store.deleted || Object.keys(current.store.settings || {}).length) {
+      return { ok: true };
+    }
     if (!featureOrigins.has(context.origin)) return { ok: false };
     let legacy;
     try { legacy = JSON.parse(raw); } catch { return rejectRequest(); }
     if (!record(legacy)) return rejectRequest();
     const { academicSettings, publicSettings } = splitSettings(legacy);
-    await SFUAcademicStore.write({ ...current.store, revision: 1, settings: academicSettings,
-      pendingLegacyPreferences: publicSettings });
+    const preferences = { ...publicSettings, ...current.settings };
+    await SFUAcademicStore.write({ ...current.store, revision: revisionFor(current.store) + 1, settings: academicSettings,
+      pendingLegacyPreferences: preferences });
     const verified = await state();
     return { ok: JSON.stringify(verified.store.settings) === JSON.stringify(academicSettings)
-      && JSON.stringify(verified.settings) === JSON.stringify(publicSettings) };
+      && JSON.stringify(verified.settings) === JSON.stringify(preferences) };
   }))],
   ["SFU_ACADEMIC_DELETE", authorized("extension", () => serialStorageChange(async () => {
     const { store } = await state();
