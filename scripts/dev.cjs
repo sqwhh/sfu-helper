@@ -1,15 +1,15 @@
 'use strict';
 
-const { lstatSync, watch } = require('node:fs');
+const { existsSync, watch } = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { prepareDevExtension } = require('./dev-extension.cjs');
 const manifest = require('../extension/manifest.json');
 
 const root = path.resolve(__dirname, '..');
 const extension = path.join(root, 'extension');
 const legacy = path.join(root, 'SFU-Helper-v3.18.21');
-const hasLegacyLinks = lstatSync(path.join(legacy, 'manifest.json'), { throwIfNoEntry: false })?.isSymbolicLink();
-const loadPath = hasLegacyLinks ? legacy : extension;
+const singleFile = path.join(root, '.dev-extensions', 'singlefile');
 const profile = path.join(root, '.dev-profile');
 const extensionsUrl = 'chrome://extensions/';
 const testSites = [
@@ -46,12 +46,16 @@ async function openTestSites(context) {
 }
 
 async function start() {
+  const loadPath = prepareDevExtension(extension, legacy);
+  const extensions = [loadPath];
+  if (existsSync(path.join(singleFile, 'manifest.json'))) extensions.push(singleFile);
+  const extensionPaths = extensions.join(',');
   const context = await chromium.launchPersistentContext(profile, {
     channel: 'chromium',
     chromiumSandbox: true,
     headless: process.argv.includes('--headless'),
     viewport: null,
-    args: [`--disable-extensions-except=${loadPath}`, `--load-extension=${loadPath}`],
+    args: [`--disable-extensions-except=${extensionPaths}`, `--load-extension=${extensionPaths}`],
   });
 
   let extensionsPage;
@@ -86,6 +90,7 @@ async function start() {
       clearTimeout(timer);
       timer = setTimeout(() => {
         queue = queue.then(async () => {
+          if (loadPath === legacy) prepareDevExtension(extension, legacy);
           await (await reloadButton()).click({ timeout: 5000 });
           console.log('Расширение перезагружено. Обновите вкладку SFU, если проверяете изменения на странице.');
         }).catch(error => console.error(`Не удалось перезагрузить расширение: ${error.message}`));
