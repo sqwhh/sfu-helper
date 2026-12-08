@@ -69,17 +69,19 @@ const sfuDarkAppearance = (() => {
 
   function cacheSettings(settings) {
     if (!isSfuHost) return;
-    try { localStorage.setItem(settingsKey, JSON.stringify(settings ?? {})); } catch {}
+    try { localStorage.setItem(SFUSettingsStorage.appearanceKey, JSON.stringify(SFUSettingsStorage.appearance(settings))); } catch {}
   }
 
   function readCachedSettings() {
     if (!isSfuHost) return null;
-    try { return JSON.parse(localStorage.getItem(settingsKey) || "null"); } catch { return null; }
+    try { return JSON.parse(localStorage.getItem(SFUSettingsStorage.appearanceKey) || "null"); } catch { return null; }
   }
 
   async function readSettings() {
     try {
-      return (await chrome.storage.local.get(settingsKey))[settingsKey];
+      await SFUSettingsStorage.migrateOrigin().catch(() => {});
+      const settings = (await chrome.storage.local.get(settingsKey))[settingsKey];
+      return SFUSettingsStorage.appearance(settings);
     } catch {
       return readCachedSettings();
     }

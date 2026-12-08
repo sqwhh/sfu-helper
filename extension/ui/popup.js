@@ -223,29 +223,20 @@ function normalizeSettings(value = {}) {
 }
 
 async function loadSettings() {
-  const result = await chrome.storage.local.get(SETTINGS_KEY);
+  const result = await SFUSettingsStorage.get(SETTINGS_KEY);
   settings = normalizeSettings(result[SETTINGS_KEY] || {});
   return settings;
 }
 
 async function saveSettings() {
-  await chrome.storage.local.set({ [SETTINGS_KEY]: settings });
+  await SFUSettingsStorage.set({ [SETTINGS_KEY]: settings });
 }
 
 async function appendPopupLog(action, details = {}, level = "info") {
   try {
     await chrome.runtime.sendMessage({
       type: "SFU_RMP_APPEND_LOG",
-      entry: {
-        at: Date.now(),
-        level,
-        source: "popup",
-        component: "popup",
-        page: "popup",
-        path: "popup.html",
-        action,
-        details
-      }
+      entry: SFUDiagnostics.event({ action, details, level })
     });
   } catch {
     // Logging must not block the popup.
@@ -498,10 +489,10 @@ async function persistAndNotify(action, details = {}) {
   await saveSettings();
   await appendPopupLog(action, { ...details, settings: normalizeSettings(settings) });
 
-  let response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings });
+  let response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings: SFUSettingsStorage.appearance(settings) });
   if (!response) {
     await new Promise((resolve) => window.setTimeout(resolve, 120));
-    response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings });
+    response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings: SFUSettingsStorage.appearance(settings) });
   }
   markCurrentSiteFromContentResponse(response);
   setStatus(response && response.status ? response.status : "Settings saved.");
@@ -575,11 +566,8 @@ function setupListeners() {
 
 function setupStorageSync() {
   if (!chrome?.storage?.onChanged) return;
-  chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== "local") return;
-    const change = changes[SETTINGS_KEY];
-    if (!change || !change.newValue) return;
-    settings = normalizeSettings(change.newValue);
+  SFUSettingsStorage.watch(nextSettings => {
+    settings = normalizeSettings(nextSettings);
     render();
   });
 }
@@ -608,7 +596,7 @@ async function init() {
   setupStorageSync();
   await loadSettings();
   render();
-  await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings });
+  await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings: SFUSettingsStorage.appearance(settings) });
   await refreshPageStatus();
 }
 

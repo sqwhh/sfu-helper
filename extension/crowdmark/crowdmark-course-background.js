@@ -2,7 +2,7 @@
  * JPEG pages stay in extension-owned IndexedDB until download or dismissal. */
 'use strict';
 const CM_COURSE_PREFIX='sfu-helper-crowdmark-course:',CM_COURSE_ORIGIN='https://app.crowdmark.com',cmCourseQueues=new Map();
-function cmCoursePage(raw,kind){try{const u=new URL(raw);return u.origin===CM_COURSE_ORIGIN&&!u.search&&!u.hash&&new RegExp('^/student/'+kind+'/[^/]+/?$').test(u.pathname);}catch{return false;}}
+function cmCoursePage(raw,kind){try{if(typeof raw!=='string'||raw.length>2048)return false;const u=new URL(raw);return u.origin===CM_COURSE_ORIGIN&&!u.search&&!u.hash&&new RegExp('^/student/'+kind+'/[^/]+/?$').test(u.pathname);}catch{return false;}}
 function cmCourseCanonical(raw){try{const u=new URL(raw);u.hash='';return u.href;}catch{return '';}}
 function cmCourseSender(sender){try{return new URL(sender.url).origin===CM_COURSE_ORIGIN&&Number.isInteger(sender.tab?.id)&&sender.frameId===0&&typeof sender.documentId==='string';}catch{return false;}}
 function cmCourseSerial(id,action){const next=(cmCourseQueues.get(id)||Promise.resolve()).catch(()=>{}).then(action);cmCourseQueues.set(id,next);return next.finally(()=>{if(cmCourseQueues.get(id)===next)cmCourseQueues.delete(id);});}
@@ -29,8 +29,13 @@ function cmCourseDeletePages(token,work){const low=[token,work??0,0],high=[token
 async function cmCourseDiscard(job){await chrome.storage.session.remove(CM_COURSE_PREFIX+job.tabId);await cmCourseDeletePages(job.token);return {ok:true,job:null};}
 async function cmCoursePrune(){const all=await chrome.storage.session.get(null),active=new Set(Object.entries(all).filter(([k])=>k.startsWith(CM_COURSE_PREFIX)).map(([,v])=>v.token));await cmCourseDBRequest('readwrite',store=>{const request=store.openCursor();request.onsuccess=()=>{const cursor=request.result;if(!cursor)return;if(!active.has(cursor.key[0]))cursor.delete();cursor.continue();};});}
 function cmCourseText(raw,fallback='',limit=300){return typeof raw==='string'?raw.trim().slice(0,limit)||fallback:fallback;}
-function cmCourseBytes(raw){if(typeof raw!=='string'||raw.length>45*1024*1024)throw Error('Invalid PDF page data.');const binary=atob(raw),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);if(bytes[0]!==255||bytes[1]!==216)throw Error('Invalid JPEG page.');return bytes;}
-function cmCourseBase64(bytes){let value='';for(let i=0;i<bytes.length;i+=16384)value+=String.fromCharCode(...bytes.subarray(i,i+16384));return btoa(value);}
+function cmCourseBytes(encoded) {
+  if (typeof encoded !== 'string' || encoded.length > 45 * 1024 * 1024) throw Error('Invalid PDF page data.');
+  let bytes;
+  try { bytes = SFUCrowdmarkExport.base64ToBytes(encoded); } catch { throw Error('Invalid PDF page data.'); }
+  if (bytes[0] !== 255 || bytes[1] !== 216) throw Error('Invalid JPEG page.');
+  return bytes;
+}
 async function cmCourseStop(job,reason){job.phase='stopped';job.reason=cmCourseText(reason,'Export stopped.',200);return cmCourseSet(job);}
 async function cmCourseHandle(m,sender){
  const tabId=sender.tab.id;let job=await cmCourseGet(tabId);
@@ -61,7 +66,7 @@ async function cmCourseHandle(m,sender){
  if(job.documentId!==sender.documentId||job.expectedUrl!==cmCourseCanonical(sender.url))throw Error('Export document changed.');
  if(m.type==='SFU_CM_COURSE_LIST'){
   if(job.phase!=='list'||!Array.isArray(m.works)||m.works.length>2000)throw Error('Invalid course work list.');
-  const unique=new Map();for(const work of m.works){if(!cmCoursePage(work.url,'assessments'))throw Error('Invalid work link.');if(!unique.has(work.url))unique.set(work.url,{url:work.url,title:cmCourseText(work.title,'Work'),status:'pending',pages:0,bytes:0});}
+  const unique=new Map();for(const work of m.works){if(!cmCoursePage(work?.url,'assessments'))throw Error('Invalid work link.');if(!unique.has(work.url))unique.set(work.url,{url:work.url,title:cmCourseText(work.title,'Work'),status:'pending',pages:0,bytes:0});}
   job.title=cmCourseText(m.title,job.title);job.works=[...unique.values()];
   if(!job.works.length)return cmCourseStop(job,'This course has no available works.');
   job.phase='work';job.expectedUrl=job.works[0].url;job.documentId=null;return cmCourseSet(job);
@@ -85,7 +90,7 @@ async function cmCourseHandle(m,sender){
  }
  if(m.type==='SFU_CM_COURSE_GET_PAGE'){
   if(job.phase!=='packing'||!Number.isInteger(m.work)||!Number.isInteger(m.index)||m.index<0||job.works[m.work]?.status!=='complete'||m.index>=job.works[m.work].pages)throw Error('Unavailable PDF page.');
-  const page=await cmCourseReadPage(job.token,m.work,m.index);if(!page)throw Error('A saved page is missing.');return {ok:true,base64:cmCourseBase64(page.bytes),width:page.width,height:page.height};
+  const page=await cmCourseReadPage(job.token,m.work,m.index);if(!page)throw Error('A saved page is missing.');return {ok:true,base64:SFUCrowdmarkExport.bytesToBase64(page.bytes),width:page.width,height:page.height};
  }
  if(m.type==='SFU_CM_COURSE_FINISH'){
   if(job.phase!=='packing')throw Error('Export is not ready.');return cmCourseDiscard(job);
@@ -93,5 +98,6 @@ async function cmCourseHandle(m,sender){
  throw Error('Unknown course export request.');
 }
 function cmCourseMessage(m,sender){if(!cmCourseSender(sender))return Promise.reject(Error('Crowdmark top-level document required.'));return cmCourseSerial(sender.tab.id,()=>cmCourseHandle(m,sender));}
-chrome.runtime.onMessage.addListener((m,sender,respond)=>{if(!m?.type?.startsWith('SFU_CM_COURSE_'))return;cmCourseMessage(m,sender).then(respond,error=>respond({ok:false,error:error.message}));return true;});
 chrome.tabs?.onRemoved?.addListener(tabId=>{cmCourseSerial(tabId,async()=>{const job=await cmCourseGet(tabId);if(job)await cmCourseDiscard(job);}).catch(()=>{});});
+
+chrome.runtime.onStartup.addListener(() => { cmCoursePrune().catch(() => {}); });

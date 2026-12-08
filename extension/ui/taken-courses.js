@@ -97,7 +97,7 @@ function formatCourseCode(value) {
 
 function requestCourseHistoryOpen() {
   const request = { requestedAt: Date.now(), source: "course-planner" };
-  chrome.storage.local.set({ [COURSE_HISTORY_OPEN_REQUEST_KEY]: request }).catch(() => {});
+  SFUSettingsStorage.set({ [COURSE_HISTORY_OPEN_REQUEST_KEY]: request }).catch(() => {});
   window.open(COURSE_HISTORY_URL, "_blank", "noopener");
   setStatus("Opening My Course History. If SFU asks you to sign in, the history page will continue automatically after login.");
 }
@@ -491,7 +491,7 @@ function setStatus(message) {
 }
 
 async function loadSettings() {
-  const stored = await chrome.storage.local.get(SETTINGS_KEY);
+  const stored = await SFUSettingsStorage.get(SETTINGS_KEY);
   const storedSettings = stored[SETTINGS_KEY] || {};
   settings = normalizeSettings(storedSettings);
   applyTheme();
@@ -515,7 +515,7 @@ async function loadSettings() {
     Number(storedSettings.earnedCredits) !== settings.earnedCredits ||
     String(storedSettings.takenCoursesStartTerm || "") !== settings.takenCoursesStartTerm
   ) {
-    await chrome.storage.local.set({ [SETTINGS_KEY]: settings });
+    await SFUSettingsStorage.set({ [SETTINGS_KEY]: settings });
   }
   return settings;
 }
@@ -553,7 +553,7 @@ async function saveSettings(message = "Saved.") {
     takenCourseCreditCatalog: settings.takenCourseCreditCatalog || {},
     takenCourses: flattenSemesterCourses(semesters)
   });
-  await chrome.storage.local.set({ [SETTINGS_KEY]: settings });
+  await SFUSettingsStorage.set({ [SETTINGS_KEY]: settings });
   setStatus(message);
   render();
 }
@@ -1383,9 +1383,8 @@ function render() {
 
 function setupStorageSync() {
   if (!chrome?.storage?.onChanged) return;
-  chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== "local" || !changes[SETTINGS_KEY]?.newValue) return;
-    settings = normalizeSettings(changes[SETTINGS_KEY].newValue || {});
+  SFUSettingsStorage.watch(nextSettings => {
+    settings = normalizeSettings(nextSettings);
     applyTheme();
     semesters = normalizeSemesters(settings.takenCourseSemesters);
     ensureSemesterRange();

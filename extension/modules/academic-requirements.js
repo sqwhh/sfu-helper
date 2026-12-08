@@ -4,6 +4,7 @@
   if (!D) return;
   const KEY = 'course-rmp-helper-v2:academic-requirements';
   const SETTINGS = 'course-rmp-helper-v2:settings';
+  const PAUSED = 'course-rmp-helper-v2:academic-auto-sync-paused';
   function parseDocument(doc) {
     const requirements = [];
     for (const block of doc.querySelectorAll('[id^="win0divDERIVED_SAA_DPR_GROUPBOX3$"]')) {
@@ -62,17 +63,17 @@
   function fingerprint(snapshot){return JSON.stringify({...snapshot,importedAt:undefined});}
   async function sync(snapshot){
     if(!snapshot?.courses?.length||!snapshot.programTitles?.length)return;
-    const stored=await chrome.storage.local.get([SETTINGS,KEY]);if(stored[SETTINGS]?.helperEnabled===false)return;
+    const stored=await SFUSettingsStorage.get([SETTINGS,KEY]);if(stored[SETTINGS]?.helperEnabled===false)return;
     const merged=mergeSnapshots(stored[KEY],snapshot),settings=stored[SETTINGS] || {},byAttempt=new Map(merged.courses.filter(r=>r.wqbVerified).map(r=>[`${r.termId}|${r.course}`,r]));
     const semesters=(settings.takenCourseSemesters || []).map(s=>({...s,courseRecords:(s.courseRecords || []).map(r=>{const official=byAttempt.get(`${s.termId}|${D.code(r)}`);return official?{...r,wqb:official.wqb,wqbVerified:true,wqbSource:'academic-requirements-import'}:r;})}));
     const writes={};if(fingerprint(merged)!==fingerprint(stored[KEY]))writes[KEY]=merged;
     if(JSON.stringify(semesters)!==JSON.stringify(settings.takenCourseSemesters || []))writes[SETTINGS]={...settings,takenCourseSemesters:semesters};
-    if(Object.keys(writes).length)await chrome.storage.local.set(writes);
+    if(Object.keys(writes).length)await SFUSettingsStorage.set(writes, { automatic: true });
     return merged;
   }
   async function save(snapshot) {
     if (!snapshot?.requirements?.length) throw new Error('No loaded Academic Requirements found. Expand the report sections and save the page again.');
-    const stored = await chrome.storage.local.get([SETTINGS,KEY]);
+    const stored = await SFUSettingsStorage.get([SETTINGS,KEY]);
     snapshot=mergeSnapshots(stored[KEY],snapshot);
     const settings = { ...(stored[SETTINGS] || {}) };
     const semesters = [...(settings.takenCourseSemesters || [])].map(s => ({ ...s, courses: [...(s.courses || [])], courseRecords: [...(s.courseRecords || [])] }));
@@ -93,21 +94,21 @@
     settings.takenCourseSemesters = semesters;
     settings.takenCourseDetails = details; settings.takenCourseCreditCatalog = credits;
     settings.takenCourses = [...new Set([...(settings.takenCourses || []), ...snapshot.courses.filter(r => !/X99$/.test(r.course) && D.code(r.course)).map(r => r.course)])];
-    await chrome.storage.local.set({ [SETTINGS]: settings, [KEY]: snapshot });
+    await SFUSettingsStorage.set({ [SETTINGS]: settings, [KEY]: snapshot });
     return snapshot;
   }
   async function mount() {
     if (!document.querySelector('[id^="win0divDERIVED_SAA_DPR_GROUPBOX3$"]')) return;
-    const current = await chrome.storage.local.get(SETTINGS);
+    const current = await SFUSettingsStorage.get(SETTINGS);
     if (current[SETTINGS]?.helperEnabled === false) return;
-    await sync(parseDocument(document));
+    if (!(await chrome.storage.local.get(PAUSED))[PAUSED]) await sync(parseDocument(document));
     if(document.getElementById('sfu-save-apr'))return;
     const box = document.createElement('aside');box.id = 'sfu-save-apr';box.className = 'sfu-program-panel';box.dataset.sfuHelperUi = 'true';
     const title = document.createElement('strong');title.textContent = 'Use this report in your program tracker';
     const note = document.createElement('p');note.textContent = 'Expanded report rows automatically sync official WQB designations and requirement allocations. Use the button to import all loaded course attempts. Existing planner grades are preserved during WQB sync.';
     const button = document.createElement('button');button.type = 'button';button.textContent = 'Save report & import courses';
     const status = document.createElement('span');status.setAttribute('role','status');
-    button.onclick = async () => { button.disabled = true; try {const snapshot = await save(parseDocument(document));status.textContent = `Saved ${snapshot.requirements.length} checks and ${snapshot.courses.length} course attempts.`;} catch(e){status.textContent = e.message;} finally{button.disabled = false;} };
+    button.onclick = async () => { button.disabled = true; try {const snapshot = await save(parseDocument(document));await chrome.storage.local.remove(PAUSED);status.textContent = `Saved ${snapshot.requirements.length} checks and ${snapshot.courses.length} course attempts.`;} catch(e){status.textContent = e.message;} finally{button.disabled = false;} };
     box.append(title,note,button,status);document.body.prepend(box);
   }
   window.SFUAcademicRequirements = Object.freeze({ KEY, parseDocument, parseCourses, parseHtml, mergeSnapshots, sync, save, mount });

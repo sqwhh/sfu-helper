@@ -214,7 +214,7 @@
         for(const option of options){const n=element('option',option.label);n.value=option.key;n.selected=Boolean(selected[option.key]);select.append(n);}
         select.addEventListener('change',async()=>{
           const previous={...selected};choice.options.forEach(o=>delete previous[o.key]);previous[select.value]=true;selected=defaults(parsed,previous);draw();
-          const stored=await chrome.storage.local.get(PREFS);await chrome.storage.local.set({[PREFS]:{...(stored[PREFS] || {}),[key]:selected}});
+          const stored=await SFUSettingsStorage.get(PREFS);await SFUSettingsStorage.set({[PREFS]:{...(stored[PREFS] || {}),[key]:selected}});
         });label.append(select);panel.append(label);
       }
       const line=element('div',null,'sfu-units-headline');

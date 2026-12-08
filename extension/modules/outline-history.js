@@ -2,7 +2,6 @@
 (() => {
   const API = 'https://www.sfu.ca/bin/wcm/course-outlines?';
   const WEB = 'https://www.sfu.ca/outlines.html?';
-  const KEY = 'course-rmp-helper-v2:outline-history-v2:';
   const seasons = ['spring', 'summer', 'fall'];
   const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
   const text = value => {const d=new DOMParser().parseFromString(String(value || ''),'text/html');return clean(d.body.textContent);};
@@ -118,13 +117,9 @@
     async function get(query){
       const url=API+query;if(cache.has(url))return cache.get(url);
       const promise=(async()=>{
-        let saved;try{saved=JSON.parse(localStorage.getItem(KEY+query) || 'null');}catch{}
         const isCurrent=query===path(context);
-        if(!isCurrent&&saved?.expires>Date.now())return saved.data;
         let data=null;try{data=await getJson(url,7000,{bypassCache:isCurrent});}catch{failures++;}
         if(data?.errorMessage)data=null;
-        // Missing/current outlines are rechecked on the next visit, never persist a miss.
-        if(!isCurrent&&data&&(Array.isArray(data)||hasOutline(data)))try{localStorage.setItem(KEY+query,JSON.stringify({data,expires:Date.now()+(data.info?6:1)*3600000}));}catch{}
         return data;
       })();cache.set(url,promise);return promise;
     }

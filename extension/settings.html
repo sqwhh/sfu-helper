@@ -342,8 +342,11 @@
 </summary>
 <div class="advanced-grid">
 <button class="utility-button" id="clear-cache" title="Clear locally cached Rate My Professors and CourseDiggers lookup data." type="button">Clear cache</button>
-<button class="utility-button" id="download-log" title="Download a structured JSON debug report with logs, settings, environment, and active page state." type="button">Debug log</button>
+<button class="utility-button" id="download-log" title="Download a structured JSON debug report with diagnostic events and aggregate counts." type="button">Debug log</button>
 <button class="utility-button danger ghost" id="reset-log" title="Delete the stored SFU Helper debug log." type="button">Reset log</button>
+<label for="log-mode">Logging mode</label>
+<select id="log-mode"><option value="production">Production</option><option value="debug">Debug</option><option value="performance">Performance</option></select>
+<button class="utility-button danger" id="delete-academic-data" type="button">Delete academic data</button>
 <button class="utility-button danger" id="reset-settings-defaults" title="Reset preferences to defaults while preserving Course Planner data." type="button">Reset preferences</button>
 </div>
 </details>
@@ -354,12 +357,14 @@
 <div id="cache-status"></div>
 </div>
 </main>
+<script src="core/settings-storage.js"></script>
 <script src="ui/app-navigation.js"></script>
 <script src="modules/course-data.js"></script>
 <script src="data/calendar-program-catalog.js"></script>
 <script src="data/wqb-catalog.js"></script>
 <script src="modules/academic-requirements.js"></script>
 <script src="modules/wqb.js"></script>
+<script src="core/diagnostics.js"></script>
 <script src="ui/settings.js"></script>
 </body>
 </html>

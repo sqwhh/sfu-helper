@@ -241,7 +241,7 @@
     const version=++mountVersion;
     document.getElementById('sfu-program-progress')?.remove();
     if(!/\/students\/calendar\/.*\/programs\//.test(location.pathname))return;
-    const W=window.SFUWqb,stored=await chrome.storage.local.get([SETTINGS,PREFS,window.SFUAcademicRequirements.KEY,...(W?[W.KEY]:[])]);
+    const W=window.SFUWqb,stored=await SFUSettingsStorage.get([SETTINGS,PREFS,window.SFUAcademicRequirements.KEY,...(W?[W.KEY]:[])]);
     if(version!==mountVersion)return;
     if(stored[SETTINGS]?.helperEnabled===false){document.querySelectorAll('.sfu-program-course-status,.sfu-program-group-status,.sfu-program-section-status,.sfu-program-path-status,.sfu-wqb-status,.sfu-wqb-designations').forEach(n=>n.remove());document.querySelectorAll('[data-sfu-program-state]').forEach(n=>{delete n.dataset.sfuProgramState;delete n.dataset.sfuProgramEquivalent;});return;}
     document.querySelectorAll('.sfu-program-group-status,.sfu-program-section-status,.sfu-program-path-status,.sfu-wqb-status,.sfu-wqb-designations').forEach(n=>n.remove());
@@ -256,12 +256,12 @@
       const hydrated=await W.hydrate(stored[SETTINGS] || {},stored[W.KEY] || {});
       if(version!==mountVersion)return;
       W.annotate(model,records,snapshot,hydrated.cache);
-      if(JSON.stringify(hydrated.cache)!==JSON.stringify(stored[W.KEY] || {}))await chrome.storage.local.set({[W.KEY]:hydrated.cache});
+      if(JSON.stringify(hydrated.cache)!==JSON.stringify(stored[W.KEY] || {}))await SFUSettingsStorage.set({[W.KEY]:hydrated.cache});
     }
   }
   window.SFUProgramProgress=Object.freeze({parseProgram,evaluateGroup,courseOptions,selectionFor,activeGroup,annotateSections,mount,uniqueCredits,calendarText});
   if(typeof chrome!=='undefined' && chrome.storage?.local && /(?:^|\.)sfu\.ca$/.test(location.hostname)){
     mount().catch(()=>{});
-    chrome.storage.onChanged?.addListener(changes=>{if(changes[SETTINGS]||changes[window.SFUAcademicRequirements.KEY]||window.SFUWqb&&changes[window.SFUWqb.KEY]){document.getElementById('sfu-program-progress')?.remove();mount().catch(()=>{});}});
+    chrome.storage.onChanged?.addListener(changes=>{if(changes[SETTINGS]||changes[SFUSettingsStorage.revision]){document.getElementById('sfu-program-progress')?.remove();mount().catch(()=>{});}});
   }
 })();

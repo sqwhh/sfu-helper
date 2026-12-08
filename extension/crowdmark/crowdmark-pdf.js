@@ -33,8 +33,6 @@
       return new Blob(parts,{type:'application/pdf'});
     }
   }
-  function bytesToBase64(bytes){let s='';for(let i=0;i<bytes.length;i+=16384)s+=String.fromCharCode(...bytes.subarray(i,i+16384));return btoa(s);}
-  function base64ToBytes(value){const s=atob(value),b=new Uint8Array(s.length);for(let i=0;i<s.length;i++)b[i]=s.charCodeAt(i);return b;}
   function feedbackControl(doc=document){return [...doc.querySelectorAll('.score-view__actions button')].find(b=>/^(show|hide) feedback$/i.test(b.textContent.trim())||b.querySelector('.feather-eye, .feather-eye-off'));}
   function feedbackVisible(doc=document){
     const b=feedbackControl(doc);
@@ -43,5 +41,5 @@
     if(layer){const style=doc.defaultView.getComputedStyle(layer);return style.display!=='none'&&style.visibility!=='hidden';}
     return false;
   }
-  Object.assign(api,{PdfWriter,bytesToBase64,base64ToBytes,feedbackControl,feedbackVisible});
+  Object.assign(api,{PdfWriter,feedbackControl,feedbackVisible});
 })();

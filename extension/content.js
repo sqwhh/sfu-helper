@@ -1,117 +1,5 @@
 "use strict";
 
-const COURSE_RMP_HELPER_STORAGE_PREFIX = "course-rmp-helper-v2:";
-
-async function hydrateSettingsFromExtensionStorage() {
-  const key = COURSE_RMP_HELPER_STORAGE_PREFIX + "settings";
-
-  try {
-    const stored = await chrome.storage.local.get(key);
-    if (stored && stored[key]) {
-      localStorage.setItem(key, JSON.stringify(stored[key]));
-      return;
-    }
-
-    const existing = localStorage.getItem(key);
-    if (existing) {
-      chrome.storage.local.set({ [key]: JSON.parse(existing) }).catch(() => {});
-    }
-  } catch {
-    // Continue with the userscript defaults if extension storage is not ready.
-  }
-}
-
-function sendRuntimeMessageCompat(message, callback) {
-  try {
-    const done = typeof callback === "function" ? callback : () => {};
-    let callbackCalled = false;
-
-    const wrappedCallback = (response) => {
-      callbackCalled = true;
-      const runtimeError = chrome?.runtime?.lastError;
-      if (runtimeError) {
-        done(null, runtimeError);
-        return;
-      }
-      done(response, null);
-    };
-
-    const maybePromise = chrome.runtime.sendMessage(message, wrappedCallback);
-    if (maybePromise && typeof maybePromise.then === "function") {
-      maybePromise.then((response) => {
-        if (!callbackCalled) done(response, null);
-      }).catch((error) => {
-        if (!callbackCalled) done(null, error);
-      });
-    }
-  } catch (error) {
-    if (typeof callback === "function") callback(null, error);
-  }
-}
-
-function GM_xmlhttpRequest(details) {
-  const timeoutMs = Number(details && details.timeout) > 0 ? Number(details.timeout) : 0;
-  let settled = false;
-  let timer = null;
-
-  const finish = (kind, payload) => {
-    if (settled) return;
-    settled = true;
-    if (timer) clearTimeout(timer);
-
-    if (kind === "timeout") {
-      if (typeof details.ontimeout === "function") details.ontimeout(payload);
-      else if (typeof details.onerror === "function") details.onerror(payload);
-      return;
-    }
-
-    if (kind === "error") {
-      if (typeof details.onerror === "function") details.onerror(payload);
-      return;
-    }
-
-    if (typeof details.onload === "function") details.onload(payload);
-  };
-
-  if (timeoutMs) {
-    timer = setTimeout(() => {
-      finish("timeout", { status: 0, responseText: "", finalUrl: details.url || "" });
-    }, timeoutMs + 1500);
-  }
-
-  sendRuntimeMessageCompat({
-    type: "SFU_RMP_XHR",
-    method: details.method || "GET",
-    url: details.url,
-    headers: details.headers || {},
-    data: details.data || null,
-    timeout: timeoutMs,
-    bypassCache: Boolean(details.bypassCache)
-  }, (response, error) => {
-    if (error) {
-      finish("error", { status: 0, responseText: "", finalUrl: details.url || "", error: String(error && error.message ? error.message : error) });
-      return;
-    }
-
-    if (!response || response.timedOut) {
-      finish("timeout", { status: 0, responseText: "", finalUrl: details.url || "" });
-      return;
-    }
-
-    if (response.error) {
-      finish("error", { status: response.status || 0, responseText: response.responseText || "", finalUrl: response.finalUrl || details.url || "", error: response.error });
-      return;
-    }
-
-    finish("load", {
-      status: response.status || 0,
-      responseText: response.responseText || "",
-      finalUrl: response.finalUrl || details.url || "",
-      responseHeaders: response.responseHeaders || ""
-    });
-  });
-}
-
 function isSfuHelperHtmlDocument() {
   try {
     const contentType = String(document.contentType || "").toLowerCase();
@@ -129,7 +17,13 @@ function isSfuHelperHtmlDocument() {
 (async () => {
   if (!isSfuHelperHtmlDocument()) return;
 
-  await hydrateSettingsFromExtensionStorage();
+  let initialSettings = {};
+  try {
+    await SFUSettingsStorage.migrateOrigin();
+    initialSettings = await SFUSettingsStorage.read();
+  } catch {
+    initialSettings = await SFUSettingsStorage.read().catch(() => ({}));
+  }
 
 (function () {
     "use strict";
@@ -142,7 +36,6 @@ function isSfuHelperHtmlDocument() {
     ];
     const STORAGE_PREFIX = "course-rmp-helper-v2:";
     const SETTINGS_STORAGE_KEY = STORAGE_PREFIX + "settings";
-    const RMP_GRAPHQL_URL = "https://www.ratemyprofessors.com/graphql";
     const COURSE_HISTORY_IMPORT_URL = "https://sims.erp.sfu.ca/psp/csprd/EMPLOYEE/SA/c/SA_LEARNER_SERVICES.SSS_MY_ACAD.GBL?Page=SSS_MY_ACAD&Action=U&ExactKeys=Y";
     const COURSE_HISTORY_OPEN_REQUEST_KEY = STORAGE_PREFIX + "course-history-open-request";
     const SUBJECT_PREFERENCES_KEY = STORAGE_PREFIX + "subject-preferences";
@@ -200,6 +93,7 @@ function isSfuHelperHtmlDocument() {
     };
 
     const memoryCache = new Map();
+    const derivedCache = new Map();
     const MEMORY_CACHE_LIMIT = 700;
     const RMP_GRAPHQL_RATE_LIMIT_COOLDOWN_MS = 2 * 60 * 1000;
     const RMP_GRAPHQL_REQUEST_SPACING_MS = 220;
@@ -381,8 +275,6 @@ function isSfuHelperHtmlDocument() {
     let processTablePending = false;
     let processTableDeferredWhileHidden = false;
     let processTableLastRunAt = 0;
-    let runtimeSettingsOverride = null;
-    let cachedSettingsRaw = null;
     let cachedSettingsValue = null;
     let courseHistoryImportStatusTimer = null;
     let courseHistoryWidgetPlacementFrame = 0;
@@ -650,72 +542,16 @@ function isSfuHelperHtmlDocument() {
         };
     }
 
-    function clearLocalStorageHelperCacheForQuota() {
-        try {
-            const keep = new Set([SETTINGS_STORAGE_KEY,SUBJECT_PREFERENCES_KEY]);
-            const keysToRemove = [];
-            for (let i = 0; i < localStorage.length; i += 1) {
-                const key = localStorage.key(i);
-                if (key && key.startsWith(STORAGE_PREFIX) && !keep.has(key)) keysToRemove.push(key);
-            }
-            keysToRemove.forEach((key) => localStorage.removeItem(key));
-            if (keysToRemove.length) appendActionLog("storage.localQuotaCacheClear", { removed: keysToRemove.length }, "warn");
-        } catch {
-            // Never let quota cleanup break the page.
-        }
-    }
-
     function loadSettings() {
-        if (runtimeSettingsOverride) {
-            if (cachedSettingsValue === runtimeSettingsOverride) return cachedSettingsValue;
-            cachedSettingsValue = normalizeSettings(runtimeSettingsOverride);
-            cachedSettingsRaw = JSON.stringify(cachedSettingsValue);
-            return cachedSettingsValue;
-        }
-
-        let raw = "{}";
-        try {
-            raw = localStorage.getItem(SETTINGS_STORAGE_KEY) || "{}";
-            if (cachedSettingsValue && cachedSettingsRaw === raw) return cachedSettingsValue;
-
-            cachedSettingsValue = normalizeSettings(JSON.parse(raw));
-            cachedSettingsRaw = raw;
-            return cachedSettingsValue;
-        } catch {
-            if (cachedSettingsValue && cachedSettingsRaw === raw) return cachedSettingsValue;
-            cachedSettingsValue = normalizeSettings({});
-            cachedSettingsRaw = raw;
-            return cachedSettingsValue;
-        }
+        if (!cachedSettingsValue) cachedSettingsValue = normalizeSettings(initialSettings);
+        return cachedSettingsValue;
     }
 
     function saveSettings(settings, options = {}) {
         const normalized = normalizeSettings(settings);
-        const serialized = JSON.stringify(normalized);
-        runtimeSettingsOverride = normalized;
         cachedSettingsValue = normalized;
-        cachedSettingsRaw = serialized;
-
-        try {
-            localStorage.setItem(SETTINGS_STORAGE_KEY, serialized);
-        } catch (error) {
-            clearLocalStorageHelperCacheForQuota();
-            try {
-                localStorage.setItem(SETTINGS_STORAGE_KEY, serialized);
-            } catch {
-                // If the CourSys origin storage is still full/blocked, keep settings in memory.
-                // Popup/chrome.storage remains the persistent source of truth for the extension.
-            }
-        }
-
-        const shouldSyncExtensionStorage = options.sync !== false;
-        if (!shouldSyncExtensionStorage) return;
-        try {
-            if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
-                chrome.storage.local.set({ [SETTINGS_STORAGE_KEY]: normalized }).catch(() => {});
-            }
-        } catch {
-            // Keep userscript/local fallback silent.
+        if (options.sync !== false) {
+            SFUSettingsStorage.set({ [SETTINGS_STORAGE_KEY]: normalized }).catch(() => {});
         }
     }
 
@@ -994,8 +830,7 @@ function isSfuHelperHtmlDocument() {
     }
 
     function numberOrNull(value) {
-        const number = Number(value);
-        return Number.isFinite(number) ? number : null;
+        return SFURatings.number(value);
     }
 
     function safeBtoa(value) {
@@ -1030,39 +865,19 @@ function isSfuHelperHtmlDocument() {
     }
 
     function cacheGet(key, maxAgeOverrideMs = null) {
-        try {
-            const storageKey = STORAGE_PREFIX + key;
-            const raw = localStorage.getItem(storageKey);
-            if (!raw) return null;
-
-            const parsed = JSON.parse(raw);
-            const maxAgeMs = getCacheMaxAgeMs(key, parsed.data, maxAgeOverrideMs);
-            if (Date.now() - Number(parsed.savedAt || 0) > maxAgeMs) {
-                try { localStorage.removeItem(storageKey); } catch {}
-                return null;
-            }
-
-            return parsed.data;
-        } catch {
+        const entry = derivedCache.get(key);
+        if (!entry) return null;
+        if (Date.now() - entry.savedAt > getCacheMaxAgeMs(key, entry.data, maxAgeOverrideMs)) {
+            derivedCache.delete(key);
             return null;
         }
+        return entry.data;
     }
 
     function cacheSet(key, data) {
-        const payload = JSON.stringify({
-            savedAt: Date.now(),
-            data
-        });
-        try {
-            localStorage.setItem(STORAGE_PREFIX + key, payload);
-        } catch {
-            clearLocalStorageHelperCacheForQuota();
-            try {
-                localStorage.setItem(STORAGE_PREFIX + key, payload);
-            } catch {
-                // Ignore localStorage errors after a bounded cleanup attempt.
-            }
-        }
+        derivedCache.delete(key);
+        derivedCache.set(key, { savedAt: Date.now(), data });
+        if (derivedCache.size > MEMORY_CACHE_LIMIT) derivedCache.delete(derivedCache.keys().next().value);
     }
 
     async function sharedCacheGet(key, maxAgeOverrideMs = null) {
@@ -1158,7 +973,7 @@ function isSfuHelperHtmlDocument() {
     let lastCourseHistoryOpenRequestCheckAt = 0;
 
     async function clearCourseHistoryOpenRequest() {
-        try { await chrome.storage.local.remove(COURSE_HISTORY_OPEN_REQUEST_KEY); } catch {}
+        try { await SFUSettingsStorage.remove(COURSE_HISTORY_OPEN_REQUEST_KEY); } catch {}
     }
 
     function findCourseHistoryActionControl() {
@@ -1181,7 +996,7 @@ function isSfuHelperHtmlDocument() {
         if (!/^(sims\.erp\.sfu\.ca|go\.sfu\.ca)$/i.test(host)) return;
         courseHistoryOpenRequestCheckInFlight = true;
         try {
-            const result = await chrome.storage.local.get(COURSE_HISTORY_OPEN_REQUEST_KEY);
+            const result = await SFUSettingsStorage.get(COURSE_HISTORY_OPEN_REQUEST_KEY);
             const request = result?.[COURSE_HISTORY_OPEN_REQUEST_KEY];
             const requestedAt = Number(request?.requestedAt || 0);
             if (!requestedAt || now - requestedAt > 15 * 60 * 1000) {
@@ -1617,7 +1432,6 @@ function isSfuHelperHtmlDocument() {
             ])
         });
 
-        saveSettings(nextSettings);
         return {
             newCourses: planBefore.newCourses,
             updates: planBefore.updates,
@@ -1645,7 +1459,8 @@ function isSfuHelperHtmlDocument() {
 
             const result = mergeCourseHistoryEntriesIntoSettings(entries);
             if (typeof chrome !== "undefined" && chrome.storage?.local) {
-                await chrome.storage.local.set({ [SETTINGS_STORAGE_KEY]: result.settings });
+                await SFUSettingsStorage.set({ [SETTINGS_STORAGE_KEY]: result.settings });
+                applySettingsUpdate(result.settings);
             }
             const changes = result.newCourses.length + result.updates.length + result.moves.length;
             const details = [];
@@ -1773,17 +1588,7 @@ function isSfuHelperHtmlDocument() {
             if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) return;
             sendRuntimeMessageCompat({
                 type: "SFU_RMP_APPEND_LOG",
-                entry: {
-                    at: Date.now(),
-                    level,
-                    source: "content",
-                    component: componentOverride || getCurrentPageType(),
-                    page: location.hostname,
-                    path: location.pathname,
-                    url: getSafeCurrentUrl(),
-                    action: String(action || "event"),
-                    details: details && typeof details === "object" ? details : { value: String(details || "") }
-                }
+                entry: SFUDiagnostics.event({ action, details, level })
             }, () => {});
         } catch {
             // Logging must never affect the page.
@@ -1794,22 +1599,8 @@ function isSfuHelperHtmlDocument() {
         if (installRuntimeErrorLogging.done) return;
         installRuntimeErrorLogging.done = true;
         try {
-            window.addEventListener("error", (event) => {
-                appendActionLog("runtime.error", {
-                    message: event.message || "error",
-                    filename: event.filename || "",
-                    line: event.lineno || 0,
-                    column: event.colno || 0,
-                    stack: event.error && event.error.stack ? String(event.error.stack).slice(0, 2500) : ""
-                }, "error");
-            });
-            window.addEventListener("unhandledrejection", (event) => {
-                const reason = event.reason;
-                appendActionLog("runtime.unhandledRejection", {
-                    message: reason && reason.message ? reason.message : String(reason || ""),
-                    stack: reason && reason.stack ? String(reason.stack).slice(0, 2500) : ""
-                }, "error");
-            });
+            window.addEventListener("error", () => appendActionLog("runtime.error", {}, "error"));
+            window.addEventListener("unhandledrejection", () => appendActionLog("runtime.unhandledRejection", {}, "error"));
         } catch {
             // Keep logging optional.
         }
@@ -1861,39 +1652,15 @@ function isSfuHelperHtmlDocument() {
     }
 
     function getDebugContext() {
-        const settings = loadSettings();
         return {
-            schemaVersion: "sfu-helper-content-debug/v1",
-            capturedAt: new Date().toISOString(),
-            page: {
-                type: getCurrentPageType(),
-                host: location.hostname,
-                path: location.pathname,
-                url: getSafeCurrentUrl(),
-                title: String(document.title || "").slice(0, 180),
-                readyState: document.readyState
-            },
-            settings,
-            status: getPopupStatusText(),
             storage: getLocalStorageDebugStats(),
             memory: { cacheEntries: memoryCache.size },
-            coursys: getCourSysDebugContext(),
-            courseDiggers: getCourseDiggersProgressInfo(),
             rendered: {
                 rmpWrappers: document.querySelectorAll(".sfu-rmp-prof-wrapper").length,
                 scorePills: document.querySelectorAll(".sfu-rmp-score-pill").length,
-                ratingBadges: document.querySelectorAll(".sfu-rmp-rating-badge").length,
-                cdPills: document.querySelectorAll(".sfu-cd-pill").length,
-                courseRPills: document.querySelectorAll(".sfu-course-r-pill").length,
-                takenCoursesHidden: document.querySelectorAll(".sfu-taken-course-hidden").length
-            },
-            rmpRendered: getRmpRenderedDebugContext()
+                ratingBadges: document.querySelectorAll(".sfu-rmp-rating-badge").length
+            }
         };
-    }
-
-    function getGraphqlOperationName(query) {
-        const match = String(query || "").match(/\b(?:query|mutation)\s+([A-Za-z0-9_]+)/);
-        return match ? match[1] : "anonymous";
     }
 
     function summarizeGraphqlVariables(variables = {}) {
@@ -1968,40 +1735,21 @@ function isSfuHelperHtmlDocument() {
         });
     }
 
-    function requestText(url) {
-        const cacheKey = `GET:${url}`;
-        if (memoryCache.has(cacheKey)) return memoryCache.get(cacheKey);
-
-        const promise = new Promise((resolve) => {
-            GM_xmlhttpRequest({
-                method: "GET",
+    function requestText(url, options = {}) {
+        return new Promise((resolve) => {
+            requestThroughWorker({
                 url,
-                headers: { "Accept": "text/html,application/xhtml+xml" },
                 timeout: 8000,
+                bypassCache: options.bypassCache,
                 onload: (res) => resolve(res.status >= 200 && res.status < 300 ? res.responseText || "" : ""),
                 onerror: () => resolve(""),
                 ontimeout: () => resolve("")
             });
         });
-
-        setMemoryCache(cacheKey, promise);
-        promise.then((text) => {
-            if (!text) memoryCache.delete(cacheKey);
-        }).catch(() => memoryCache.delete(cacheKey));
-        return promise;
     }
 
-    function requestGraphql(query, variables, { inFlightOnly = false } = {}) {
-        const operationName = getGraphqlOperationName(query);
+    function requestGraphql(operationName, variables) {
         const variableSummary = summarizeGraphqlVariables(variables);
-        const cacheKey = `POST:${query}:${JSON.stringify(variables)}`;
-        if (memoryCache.has(cacheKey)) {
-            appendActionLog("rmp.graphql.cacheHit", {
-                operation: operationName,
-                variables: variableSummary
-            }, "debug", "rmp");
-            return memoryCache.get(cacheKey);
-        }
 
         if (isRmpGraphqlRateLimited()) {
             appendActionLog("rmp.graphql.skipped", {
@@ -2012,22 +1760,16 @@ function isSfuHelperHtmlDocument() {
             return Promise.resolve(makeSkippedGraphqlResponse(operationName, variables, "cooldown"));
         }
 
-        const promise = (async () => {
+        return (async () => {
             await waitForRmpGraphqlSlot();
             if (isRmpGraphqlRateLimited()) {
                 return makeSkippedGraphqlResponse(operationName, variables, "cooldown");
             }
 
             return new Promise((resolve) => {
-                GM_xmlhttpRequest({
-                    method: "POST",
-                    url: RMP_GRAPHQL_URL,
-                    headers: {
-                        "Content-Type": "application/json",
-                        "Accept": "application/json",
-                        "Authorization": "Basic dGVzdDp0ZXN0"
-                    },
-                    data: JSON.stringify({ query, variables }),
+                requestThroughWorker({
+                    operation: operationName,
+                    variables,
                     timeout: 10000,
                     onload: (res) => {
                         const responseText = res.responseText || "";
@@ -2057,6 +1799,7 @@ function isSfuHelperHtmlDocument() {
                         resolve(status >= 200 && status < 300 ? parsed : null);
                     },
                     onerror: (res) => {
+                        if (res?.status === 429) markRmpGraphqlRateLimited();
                         appendActionLog("rmp.graphql.error", {
                             operation: operationName,
                             status: res?.status || 0,
@@ -2075,13 +1818,6 @@ function isSfuHelperHtmlDocument() {
             });
         })();
 
-        setMemoryCache(cacheKey, promise);
-        promise.then((response) => {
-            if (memoryCache.get(cacheKey) === promise && (inFlightOnly || !response?.data || response.errors?.length)) {
-                memoryCache.delete(cacheKey);
-            }
-        }).catch(() => memoryCache.delete(cacheKey));
-        return promise;
     }
 
     const FIRST_NAME_ALIASES = {
@@ -2310,32 +2046,12 @@ function isSfuHelperHtmlDocument() {
         return best;
     }
 
-    const RMP_TEACHER_SEARCH_FIELDS = `
-        id
-        legacyId
-        firstName
-        lastName
-        avgRating
-        avgDifficulty
-        numRatings
-        department
-        school { id legacyId name }
-        teacherRatingTags { tagName tagCount }
-    `;
-
     function makeProfessorObject(raw) {
         const legacyId = raw.legacyId || raw.legacyID || raw.idLegacy || parseProfessorIdFromUrl(raw.profileUrl);
         const professorName = raw.professorName || [raw.firstName, raw.lastName].filter(Boolean).join(" ");
         const numRatings = numberOrNull(raw.numRatings);
-        let rating = numberOrNull(raw.rating ?? raw.avgRating);
-        let difficulty = numberOrNull(raw.difficulty ?? raw.avgDifficulty);
-
-        // RMP can return 0.0/0.0 for profiles with zero ratings. Keep the profile link,
-        // but do not treat the zeroes as a real rating/difficulty.
-        if ((numRatings || 0) <= 0 && (rating === 0 || rating === null) && (difficulty === 0 || difficulty === null)) {
-            rating = null;
-            difficulty = null;
-        }
+        const rating = SFURatings.stars(raw.rating ?? raw.avgRating);
+        const difficulty = SFURatings.stars(raw.difficulty ?? raw.avgDifficulty);
 
         return {
             id: raw.id || teacherGlobalIdFromLegacyId(legacyId),
@@ -2373,27 +2089,9 @@ function isSfuHelperHtmlDocument() {
         const output = new Map();
         if (!batch.length) return output;
 
-        const definitions = ["$schoolID: ID!"];
-        const fields = [];
         const variables = { schoolID: school?.globalId || SCHOOL_GLOBAL_ID };
-        batch.forEach((entry, index) => {
-            definitions.push(`$text${index}: String!`);
-            variables[`text${index}`] = entry.queryText;
-            fields.push(`
-                    teacher${index}: teachers(query: { text: $text${index}, schoolID: $schoolID }) {
-                        edges {
-                            node { ${RMP_TEACHER_SEARCH_FIELDS} }
-                        }
-                    }`);
-        });
-
-        const query = `
-            query BatchNewSearchTeachersQuery(${definitions.join(", ")}) {
-                newSearch {${fields.join("")}
-                }
-            }
-        `;
-        const response = await requestGraphql(query, variables, { inFlightOnly: true });
+        batch.forEach((entry, index) => { variables[`text${index}`] = entry.queryText; });
+        const response = await requestGraphql("BatchNewSearchTeachersQuery", variables);
         batch.forEach((entry, index) => {
             const edges = response?.data?.newSearch?.[`teacher${index}`]?.edges;
             output.set(entry.batchKey, {
@@ -2487,18 +2185,7 @@ function isSfuHelperHtmlDocument() {
     }
 
     async function searchProfessorViaAutocomplete(queryText) {
-        const query = `
-            query AutocompleteSearchQuery($query: String!) {
-                autocomplete(query: $query) {
-                    teachers {
-                        edges {
-                            node { ${RMP_TEACHER_SEARCH_FIELDS} }
-                        }
-                    }
-                }
-            }
-        `;
-        const response = await requestGraphql(query, { query: queryText });
+        const response = await requestGraphql("AutocompleteSearchQuery", { query: queryText });
         const edges = response?.data?.autocomplete?.teachers?.edges || [];
         const allowedIds = new Set(RMP_SCHOOLS.map((school) => String(school.globalId)));
         const allowedLegacyIds = new Set(RMP_SCHOOLS.map((school) => String(school.id)));
@@ -2598,8 +2285,8 @@ function isSfuHelperHtmlDocument() {
         if (!ratingMatch && !difficultyMatch && !numRatingsMatch) return null;
 
         return {
-            rating: ratingMatch ? numberOrNull(ratingMatch[1]) : null,
-            difficulty: difficultyMatch ? numberOrNull(difficultyMatch[1]) : null,
+            rating: ratingMatch ? SFURatings.stars(ratingMatch[1]) : null,
+            difficulty: difficultyMatch ? SFURatings.stars(difficultyMatch[1]) : null,
             numRatings: numRatingsMatch ? numberOrNull(numRatingsMatch[1]) : null
         };
     }
@@ -2857,37 +2544,13 @@ function isSfuHelperHtmlDocument() {
         const output = new Map();
         if (!batch.length) return output;
 
-        const definitions = [];
-        const fields = [];
         const variables = {};
         batch.forEach((entry, index) => {
-            definitions.push(`$id${index}: ID!`, `$first${index}: Int!`, `$after${index}: String`);
             variables[`id${index}`] = entry.professor.id;
-            variables[`first${index}`] = entry.first;
+            variables[`first${index}`] = Math.max(1, Math.min(100, Math.trunc(entry.first)));
             variables[`after${index}`] = entry.after || null;
-            fields.push(`
-                teacher${index}: node(id: $id${index}) {
-                    ... on Teacher {
-                        id
-                        ratings(first: $first${index}, after: $after${index}) {
-                            edges {
-                                node {
-                                    class
-                                    helpfulRating
-                                    difficultyRating
-                                }
-                            }
-                            pageInfo { hasNextPage endCursor }
-                        }
-                    }
-                }`);
         });
-
-        const query = `
-            query BatchTeacherRatingsPageQuery(${definitions.join(", ")}) {${fields.join("")}
-            }
-        `;
-        const response = await requestGraphql(query, variables);
+        const response = await requestGraphql("BatchTeacherRatingsPageQuery", variables);
         batch.forEach((entry, index) => {
             output.set(entry.batchKey, response?.data?.[`teacher${index}`] || null);
         });
@@ -3044,9 +2707,7 @@ function isSfuHelperHtmlDocument() {
     }
 
     function average(values) {
-        const nums = values.map(Number).filter(Number.isFinite);
-        if (!nums.length) return null;
-        return nums.reduce((sum, value) => sum + value, 0) / nums.length;
+        return SFURatings.average(values);
     }
 
     function looksLikeAbbreviatedInstructorName(name) {
@@ -3263,8 +2924,7 @@ function isSfuHelperHtmlDocument() {
     }
 
     function formatNumber(value) {
-        if (value === null || value === undefined || Number.isNaN(Number(value))) return "?";
-        return Number(value).toFixed(1);
+        return numberOrNull(value)?.toFixed(1) ?? "?";
     }
 
     function getColumnIndexByHeaderText(words) {
@@ -3465,7 +3125,7 @@ function isSfuHelperHtmlDocument() {
 
     function requestJsonNoMemoryCache(url, timeout = 9000, options = {}) {
         return new Promise((resolve) => {
-            GM_xmlhttpRequest({
+            requestThroughWorker({
                 method: "GET",
                 url,
                 headers: { "Accept": "application/json,text/plain,*/*", "X-Requested-With": "XMLHttpRequest" },
@@ -3534,13 +3194,13 @@ function isSfuHelperHtmlDocument() {
         }
     }
 
-    function requestCourseDiggersHtmlNoMemoryCache(url, timeout = 9000) {
+    function requestCourseDiggersHtmlNoMemoryCache(url, timeout = 9000, bypassCache = false) {
         return new Promise((resolve) => {
-            GM_xmlhttpRequest({
-                method: "GET",
+            requestThroughWorker({
                 url,
-                headers: { "Accept": "text/html,application/xhtml+xml,*/*" },
                 timeout,
+                bypassCache,
+                priority: 0,
                 onload: (res) => {
                     if (res.status < 200 || res.status >= 300) {
                         resolve("");
@@ -3555,13 +3215,13 @@ function isSfuHelperHtmlDocument() {
     }
 
 
-    function requestSfuCalendarHtmlNoMemoryCache(url, timeout = SFU_CALENDAR_COURSE_INDEX.requestTimeoutMs) {
+    function requestSfuCalendarHtmlNoMemoryCache(url, timeout = SFU_CALENDAR_COURSE_INDEX.requestTimeoutMs, bypassCache = false) {
         return new Promise((resolve) => {
-            GM_xmlhttpRequest({
-                method: "GET",
+            requestThroughWorker({
                 url,
-                headers: { "Accept": "text/html,application/xhtml+xml,*/*" },
                 timeout,
+                bypassCache,
+                priority: 0,
                 onload: (res) => {
                     if (res.status < 200 || res.status >= 300) {
                         resolve("");
@@ -3706,7 +3366,7 @@ function isSfuHelperHtmlDocument() {
             const index = options.force ? createEmptySfuCalendarCourseIndex() : loadSfuCalendarCourseIndex();
             index.sourceUrl = sourceUrl;
 
-            const mainHtml = await requestSfuCalendarHtmlNoMemoryCache(sourceUrl);
+            const mainHtml = await requestSfuCalendarHtmlNoMemoryCache(sourceUrl, undefined, Boolean(options.force));
             const subjects = parseSfuCalendarSubjectLinks(mainHtml, sourceUrl);
             index.subjects = {};
             for (const subjectInfo of subjects) index.subjects[subjectInfo.subject] = subjectInfo.url;
@@ -3717,7 +3377,7 @@ function isSfuHelperHtmlDocument() {
             for (let i = 0; i < subjects.length; i += SFU_CALENDAR_COURSE_INDEX.subjectConcurrency) {
                 const group = subjects.slice(i, i + SFU_CALENDAR_COURSE_INDEX.subjectConcurrency);
                 const results = await Promise.all(group.map(async (subjectInfo) => {
-                    const html = await requestSfuCalendarHtmlNoMemoryCache(subjectInfo.url);
+                    const html = await requestSfuCalendarHtmlNoMemoryCache(subjectInfo.url, undefined, Boolean(options.force));
                     const codes = parseSfuCalendarCourseCodesFromSubjectHtml(html, subjectInfo.subject);
                     return { ...subjectInfo, codes };
                 }));
@@ -3868,8 +3528,8 @@ function isSfuHelperHtmlDocument() {
         }
     }
 
-    async function scanOneCourseDiggersDataId(courseId, index) {
-        const html = await requestCourseDiggersHtmlNoMemoryCache(getCourseDiggersShowUrlFromId(courseId));
+    async function scanOneCourseDiggersDataId(courseId, index, bypassCache = false) {
+        const html = await requestCourseDiggersHtmlNoMemoryCache(getCourseDiggersShowUrlFromId(courseId), undefined, bypassCache);
         const entry = extractSfuCourseEntryFromCourseDiggersHtml(html, courseId);
         if (!entry) return false;
 
@@ -3920,7 +3580,7 @@ function isSfuHelperHtmlDocument() {
                 for (let i = 0; i < ids.length; i += COURSEDIGGERS_FULL_INDEX.concurrency) {
                     if (courseDiggersIndexRuntime.pauseRequested) break;
                     const group = ids.slice(i, i + COURSEDIGGERS_FULL_INDEX.concurrency);
-                    const results = await Promise.all(group.map((id) => scanOneCourseDiggersDataId(id, index)));
+                    const results = await Promise.all(group.map((id) => scanOneCourseDiggersDataId(id, index, Boolean(options.force))));
                     completedUntil = group[group.length - 1] || completedUntil;
                     if (results.some(Boolean)) foundInChunk = true;
                 }
@@ -4545,6 +4205,8 @@ function isSfuHelperHtmlDocument() {
             : (window.SFUCourSysTakenStart?.isSinglePageCourse(codes) ?? codes.length === 1);
     }
 
+    const appliedTakenCourseFilterKeys = new WeakMap();
+
     function getTakenCourseFilterKey(settings = loadSettings()) {
         return [
             getNormalizedTakenCourses(settings).join(","),
@@ -4772,7 +4434,7 @@ function isSfuHelperHtmlDocument() {
         const wasRendered = table?.dataset?.sfuTakenCourseFilterRendered === "true";
         if (table) {
             delete table.dataset.sfuTakenCourseFilterRendered;
-            delete table.dataset.sfuTakenCourseFilterKey;
+            appliedTakenCourseFilterKeys.delete(table);
         }
 
         if (!wasRendered) return { ok: true, restored: false };
@@ -4797,7 +4459,7 @@ function isSfuHelperHtmlDocument() {
         if (!table || !getCourSysVisibleCourseCodesFromRows().length) return 0;
 
         const filterKey = getTakenCourseFilterKey(settings);
-        if (table.dataset.sfuTakenCourseFilterRendered === "true" && table.dataset.sfuTakenCourseFilterKey === filterKey) {
+        if (table.dataset.sfuTakenCourseFilterRendered === "true" && appliedTakenCourseFilterKeys.get(table) === filterKey) {
             return 0;
         }
 
@@ -4805,7 +4467,7 @@ function isSfuHelperHtmlDocument() {
         // DataTables result set in one pass. That avoids fighting over the same client-side table.
         if (courSysScoreSortMode !== "off") {
             table.dataset.sfuTakenCourseFilterRendered = "true";
-            table.dataset.sfuTakenCourseFilterKey = filterKey;
+            appliedTakenCourseFilterKeys.set(table, filterKey);
             courSysScoreSortNeedsRefresh = true;
             scheduleCourSysScoreSort(80);
             return 0;
@@ -4849,7 +4511,7 @@ function isSfuHelperHtmlDocument() {
                 if (applyResponse && applyResponse.ok) {
                     clearCourSysTakenCoursePreview();
                     table.dataset.sfuTakenCourseFilterRendered = "true";
-                    table.dataset.sfuTakenCourseFilterKey = filterKey;
+                    appliedTakenCourseFilterKeys.set(table, filterKey);
                     if (!applyResponse.keptVisibleRows) {
                         updateCourSysRowStriping(getCourSysBodyRows());
                         processCourSysTable();
@@ -4886,7 +4548,7 @@ function isSfuHelperHtmlDocument() {
             clearCourSysTakenCoursePreview();
         }
 
-        if (active && rendered && table.dataset.sfuTakenCourseFilterKey === filterKey && !courSysTakenCourseFilterApplying) {
+        if (active && rendered && appliedTakenCourseFilterKeys.get(table) === filterKey && !courSysTakenCourseFilterApplying) {
             return 0;
         }
 
@@ -5057,8 +4719,8 @@ function isSfuHelperHtmlDocument() {
     }
 
     function scoreFromData(data) {
-        const rating = numberOrNull(data.rating);
-        const difficulty = numberOrNull(data.difficulty);
+        const rating = SFURatings.stars(data.rating);
+        const difficulty = SFURatings.stars(data.difficulty);
         const count = numberOrNull(data.count) || 0;
 
         // RMP sometimes returns 0/0 for profiles with no usable rating data. Treat that
@@ -5171,8 +4833,8 @@ function isSfuHelperHtmlDocument() {
     }
 
     function createScoreTooltip(data, score, rawName) {
-        const rating = numberOrNull(data.rating);
-        const difficulty = numberOrNull(data.difficulty);
+        const rating = SFURatings.stars(data.rating);
+        const difficulty = SFURatings.stars(data.difficulty);
         const count = numberOrNull(data.count) || 0;
 
         const hasRealRating = rating !== null && Number(rating) > 0;
@@ -6147,7 +5809,7 @@ function isSfuHelperHtmlDocument() {
     }
 
     function hasCourseProfessorScore(item) {
-        return item?.score != null && item.score !== "" && Number.isFinite(Number(item.score));
+        return SFURatings.number(item?.score, 0, 100) !== null;
     }
 
     function calculateCourseTeacherChance(professors) {
@@ -6181,7 +5843,7 @@ function isSfuHelperHtmlDocument() {
 
     function countResolvedRmpProfiles(professors) {
         return (Array.isArray(professors) ? professors : [])
-            .filter((item) => Number.isFinite(Number(item.score)) || Number.isFinite(Number(item.rating)) || Number.isFinite(Number(item.difficulty)))
+            .filter((item) => hasCourseProfessorScore(item) || SFURatings.stars(item.rating) !== null || SFURatings.stars(item.difficulty) !== null)
             .length;
     }
 
@@ -8510,7 +8172,7 @@ CourSys history: ${teachingText}${currentLabel}`;
         for(const segment of segments){
             const span=document.createElement('span');span.textContent=segment.text;span.dataset.state=segment.state;
             span.className='sfu-prerequisite-condition';
-            if (segment.note) span.title = segment.note;
+            if (segment.note) span.title = prerequisiteLabel(segment.state) || "Verify requirement";
             text.appendChild(span);
         }
         if (data.url) {
@@ -9801,14 +9463,14 @@ CourSys history: ${teachingText}${currentLabel}`;
             let best = null;
             record.instructors.forEach((name) => {
                 const value = scoreByKey.get(getCourSysScoreSortRecordKey(name, record.courseCode, scope));
-                if (Number.isFinite(Number(value)) && (best === null || Number(value) > best)) best = Number(value);
+                if (numberOrNull(value) !== null && (best === null || Number(value) > best)) best = Number(value);
             });
             record.score = best;
         });
 
         return {
             uniqueProfessorRequests: entries.length,
-            scoredProfessorRequests: Array.from(scoreByKey.values()).filter((value) => Number.isFinite(Number(value))).length,
+            scoredProfessorRequests: Array.from(scoreByKey.values()).filter((value) => numberOrNull(value) !== null).length,
             largeSort
         };
     }
@@ -9893,7 +9555,7 @@ CourSys history: ${teachingText}${currentLabel}`;
             liveTable.dataset.sfuRmpScoreSortLastSignature = signature;
             if (isTakenCourseHidingActive(loadSettings())) {
                 liveTable.dataset.sfuTakenCourseFilterRendered = "true";
-                liveTable.dataset.sfuTakenCourseFilterKey = getTakenCourseFilterKey();
+                appliedTakenCourseFilterKeys.set(liveTable, getTakenCourseFilterKey());
             }
         }
         const visibleRows = getCourSysBodyRows();
@@ -10016,7 +9678,7 @@ CourSys history: ${teachingText}${currentLabel}`;
                 const liveTable = getCourSysTable();
                 if (liveTable) {
                     delete liveTable.dataset.sfuTakenCourseFilterRendered;
-                    delete liveTable.dataset.sfuTakenCourseFilterKey;
+                    appliedTakenCourseFilterKeys.delete(liveTable);
                 }
                 applyTakenCourseVisibility();
             }
@@ -10095,8 +9757,8 @@ CourSys history: ${teachingText}${currentLabel}`;
             scope: getCourSysScoreSortScope(),
             rows: rows.length,
             strategy: preferRowInstructorScores ? "row-instructors-primary" : "course-aggregate-primary",
-            scoredRows: scoredRows.filter((item) => Number.isFinite(Number(item.score))).length,
-            missingRows: scoredRows.filter((item) => !Number.isFinite(Number(item.score))).length,
+            scoredRows: scoredRows.filter(hasCourseProfessorScore).length,
+            missingRows: scoredRows.filter(item => !hasCourseProfessorScore(item)).length,
             sample: sortedRows.slice(0, 12).map(getCourSysRowSortDebug),
             skippedRedraw: unchangedRenderedSort
         }, "info", "coursys");
@@ -10133,7 +9795,7 @@ CourSys history: ${teachingText}${currentLabel}`;
                     liveTable.dataset.sfuRmpScoreSortLastSignature = sortSignature;
                     if (isTakenCourseHidingActive(loadSettings())) {
                         liveTable.dataset.sfuTakenCourseFilterRendered = "true";
-                        liveTable.dataset.sfuTakenCourseFilterKey = getTakenCourseFilterKey();
+                        appliedTakenCourseFilterKeys.set(liveTable, getTakenCourseFilterKey());
                     }
                 }
                 updateCourSysRowStriping(getCourSysBodyRows());
@@ -10153,7 +9815,7 @@ CourSys history: ${teachingText}${currentLabel}`;
                     liveTable.dataset.sfuRmpScoreSortLastSignature = sortSignature;
                     if (isTakenCourseHidingActive(loadSettings())) {
                         liveTable.dataset.sfuTakenCourseFilterRendered = "true";
-                        liveTable.dataset.sfuTakenCourseFilterKey = getTakenCourseFilterKey();
+                        appliedTakenCourseFilterKeys.set(liveTable, getTakenCourseFilterKey());
                     }
                 }
                 updateCourSysRowStriping(getCourSysBodyRows());
@@ -10466,7 +10128,7 @@ CourSys history: ${teachingText}${currentLabel}`;
             delete table.dataset.sfuRmpScoreSortRendered;
             delete table.dataset.sfuRmpScoreSortLastSignature;
             delete table.dataset.sfuTakenCourseFilterRendered;
-            delete table.dataset.sfuTakenCourseFilterKey;
+            appliedTakenCourseFilterKeys.delete(table);
         }
         courSysTakenCourseFilterGeneration += 1;
 
@@ -11592,13 +11254,15 @@ CourSys history: ${teachingText}${currentLabel}`;
 
         for (let i = 0; i < localStorage.length; i++) {
             const key = localStorage.key(i);
-            if (key && key.startsWith(STORAGE_PREFIX) && !['settings','action-log','subject-preferences','academic-requirements','program-progress-preferences','wqb-course-data','course-details'].some(name=>key===STORAGE_PREFIX+name)) {
+            if (key && key.startsWith(STORAGE_PREFIX) && !['settings','appearance-v1','action-log','subject-preferences','academic-requirements','program-progress-preferences','wqb-course-data','course-details'].some(name=>key===STORAGE_PREFIX+name)) {
                 keysToDelete.push(key);
             }
         }
 
         keysToDelete.forEach((key) => localStorage.removeItem(key));
         memoryCache.clear();
+        derivedCache.clear();
+        prerequisiteRequests.clear();
         appendActionLog("cache.clearContent", { removed: keysToDelete.length });
         resetRenderedCells();
 
@@ -13868,15 +13532,19 @@ CourSys history: ${teachingText}${currentLabel}`;
         const observer = new MutationObserver((mutations) => {
             const hasStructuralChange = mutations.some((mutation) => {
                 if (mutation.type !== "childList") return false;
-                if (mutationTouchesOnlyHelperUi(mutation)) return false;
+                if (isOwnHelperMutationNode(mutation.target) || mutationTouchesOnlyHelperUi(mutation)) return false;
                 return (mutation.addedNodes && mutation.addedNodes.length) || (mutation.removedNodes && mutation.removedNodes.length);
             });
             if (hasStructuralChange) scheduleProcessTable(160);
         });
 
-        observer.observe(target, {
-            childList: true,
-            subtree: true
+        const options = { childList: true, subtree: true };
+        observer.observe(target, options);
+        window.addEventListener("pagehide", () => observer.disconnect());
+        window.addEventListener("pageshow", event => {
+            if (!event.persisted) return;
+            observer.observe(target, options);
+            scheduleProcessTable(0);
         });
     }
 
@@ -14043,6 +13711,8 @@ CourSys history: ${teachingText}${currentLabel}`;
     if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
         chrome.storage.onChanged.addListener((changes, areaName) => {
             if (areaName !== "local") return;
+            if (changes[STORAGE_PREFIX + "cache-revision"]) clearRmpCache();
+            if (changes[COURSE_HISTORY_OPEN_REQUEST_KEY]) maybeOpenRequestedCourseHistory();
             if(changes[SUBJECT_PREFERENCES_KEY]){
                 courSysPinnedSubjects=normalizeCourSysSubjectPins(changes[SUBJECT_PREFERENCES_KEY].newValue?.pinnedSubjects);
                 courSysSubjectPinsRevision++;
@@ -14050,15 +13720,20 @@ CourSys history: ${teachingText}${currentLabel}`;
                 refreshCourSysSubjectPreferences();
             }
 
-            const settingsChange = changes[SETTINGS_STORAGE_KEY];
-            if (!settingsChange || !settingsChange.newValue) return;
-
-            applySettingsUpdate(settingsChange.newValue);
         });
     }
+    SFUSettingsStorage.watch(settings => {
+        applySettingsUpdate(settings);
+        if (["go.sfu.ca", "sims.erp.sfu.ca"].includes(location.hostname)) {
+            lastCourseHistoryOpenRequestCheckAt = 0;
+            void maybeOpenRequestedCourseHistory();
+        }
+    });
 
     if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage) {
         chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+            const extensionOrigin = chrome.runtime.getURL("");
+            if (sender.id !== chrome.runtime.id || !["popup.html", "settings.html"].some(page => sender.url?.split(/[?#]/, 1)[0] === extensionOrigin + page)) return false;
             if (!message || typeof message !== "object") return false;
 
             if (message.type === "SFU_RMP_GET_STATUS" || message.type === "SFU_RMP_GET_SETTINGS") {
@@ -14072,9 +13747,11 @@ CourSys history: ${teachingText}${currentLabel}`;
             }
 
             if (message.type === "SFU_RMP_SETTINGS_UPDATED") {
-                applySettingsUpdate(message.settings || loadSettings());
-                sendResponse(getPopupResponsePayload());
-                return false;
+                SFUSettingsStorage.read().then(settings => {
+                    applySettingsUpdate(settings);
+                    sendResponse(getPopupResponsePayload());
+                }).catch(() => sendResponse({ ok: false }));
+                return true;
             }
 
             if (message.type === "SFU_RMP_CLEAR_CONTENT_MEMORY_CACHE") {
@@ -14140,9 +13817,12 @@ CourSys history: ${teachingText}${currentLabel}`;
 
     processTable();
     observeTableChanges();
-    processTableWatchdogTimer = window.setInterval(() => {
-        if (document.visibilityState !== "hidden") scheduleProcessTable(250);
-    }, 30000);
+    // PeopleSoft and mySchedule can update existing cells without inserting nodes.
+    if (["go.sfu.ca", "sims.erp.sfu.ca", "myschedule.erp.sfu.ca"].includes(location.hostname)) {
+        processTableWatchdogTimer = window.setInterval(() => {
+            if (document.visibilityState !== "hidden") scheduleProcessTable(250);
+        }, 30000);
+    }
     document.addEventListener("visibilitychange", () => {
         if (document.visibilityState !== "hidden" && processTableDeferredWhileHidden) scheduleProcessTable(40);
     });

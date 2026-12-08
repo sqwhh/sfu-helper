@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SFU Helper",
-  "version": "3.18.29",
+  "version": "3.18.30",
   "description": "Plan SFU courses, track grades and GPA, compare instructors, and download Crowdmark work as PDFs or course ZIPs.",
   "permissions": [
     "storage",
@@ -11,12 +11,10 @@
   "host_permissions": [
     "https://www.ratemyprofessors.com/*",
     "https://ratemyprofessors.com/*",
-    "https://coursys.sfu.ca/*",
     "https://*.sfu.ca/*",
     "https://sfu.ca/*",
     "https://www.coursediggers.com/*",
     "https://coursediggers.com/*",
-    "https://app.crowdmark.com/*",
     "https://*.crowdmark.com/*",
     "https://*.cloudfront.net/*",
     "https://*.amazonaws.com/*"
@@ -42,9 +40,31 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://coursys.sfu.ca/browse/*"],
-      "css": ["sites/coursys-taken-start.css"],
-      "js": ["sites/coursys-taken-start.js"],
+      "matches": [
+        "https://sfu.ca/*",
+        "https://*.sfu.ca/*",
+        "https://app.crowdmark.com/*",
+        "https://coursediggers.com/*",
+        "https://www.coursediggers.com/*"
+      ],
+      "js": [
+        "core/settings-storage.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
+    },
+    {
+      "matches": [
+        "https://coursys.sfu.ca/browse/*"
+      ],
+      "css": [
+        "sites/coursys-taken-start.css"
+      ],
+      "js": [
+        "sites/coursys-taken-start.js"
+      ],
       "run_at": "document_start"
     },
     {
@@ -61,7 +81,6 @@
       ],
       "js": [
         "appearance/sfu-dark-boot.js",
-        "vendor/darkreader.js",
         "appearance/sfu-dark-reader.js"
       ],
       "run_at": "document_start",
@@ -71,15 +90,27 @@
     },
     {
       "matches": [
+        "https://coursys.sfu.ca/browse/info/*"
+      ],
+      "js": [
+        "modules/outline-history.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
         "https://coursys.sfu.ca/*",
         "https://www.sfu.ca/students/calendar/*",
         "https://www.sfu.ca/outlines.html*"
       ],
       "js": [
+        "core/ratings.js",
+        "core/api-operations.js",
+        "core/content-http.js",
+        "core/diagnostics.js",
         "data/coursediggers-map.js",
         "course-credits.js",
         "modules/course-insights.js",
-        "modules/outline-history.js",
         "modules/course-data.js",
         "course-relations.js",
         "modules/prerequisites.js",
@@ -114,6 +145,10 @@
         "https://go.sfu.ca/*"
       ],
       "js": [
+        "core/ratings.js",
+        "core/api-operations.js",
+        "core/content-http.js",
+        "core/diagnostics.js",
         "data/coursediggers-map.js",
         "course-credits.js",
         "modules/course-insights.js",
@@ -139,6 +174,10 @@
         "https://myschedule.erp.sfu.ca/*"
       ],
       "js": [
+        "core/ratings.js",
+        "core/api-operations.js",
+        "core/content-http.js",
+        "core/diagnostics.js",
         "data/coursediggers-map.js",
         "course-credits.js",
         "modules/course-insights.js",
@@ -158,8 +197,8 @@
     },
     {
       "matches": [
-        "https://www.sfu.ca/students/calendar/*",
-        "https://sfu.ca/students/calendar/*"
+        "https://www.sfu.ca/students/calendar/*/programs/*",
+        "https://sfu.ca/students/calendar/*/programs/*"
       ],
       "js": [
         "modules/course-data.js",
@@ -184,7 +223,6 @@
         "https://go.sfu.ca/*"
       ],
       "js": [
-        "modules/course-data.js",
         "modules/academic-requirements.js"
       ],
       "css": [
@@ -235,6 +273,17 @@
       ],
       "matches": [
         "https://coursys.sfu.ca/*"
+      ]
+    },
+    {
+      "resources": [
+        "vendor/darkreader.js"
+      ],
+      "matches": [
+        "https://sfu.ca/*",
+        "https://*.sfu.ca/*",
+        "https://coursediggers.com/*",
+        "https://www.coursediggers.com/*"
       ]
     }
   ],

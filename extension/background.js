@@ -1,28 +1,26 @@
 "use strict";
 
-if (typeof importScripts === "function") importScripts("crowdmark/crowdmark-background.js", "crowdmark/crowdmark-course-background.js");
+importScripts(
+  "core/settings-storage.js",
+  "core/academic-store.js",
+  "core/diagnostics.js",
+  "core/api-operations.js",
+  "core/public-cache.js",
+  "core/request-manager.js",
+  "crowdmark/crowdmark-export-core.js",
+  "crowdmark/crowdmark-background.js",
+  "crowdmark/crowdmark-course-background.js"
+);
 
-const memoryCache = new Map();
-const inFlightRequests = new Map();
-const shortResponseCache = new Map();
-const BACKGROUND_MEMORY_CACHE_LIMIT = 300;
-const RMP_GRAPHQL_RESPONSE_CACHE_MS = 30 * 1000;
-const BACKGROUND_MAX_REQUEST_BODY_BYTES = 256 * 1024;
-const BACKGROUND_MAX_TIMEOUT_MS = 30000;
-const ALLOWED_XHR_HOSTS = new Set([
-  "www.ratemyprofessors.com",
-  "ratemyprofessors.com",
-  "coursys.sfu.ca",
-  "www.coursediggers.com",
-  "coursediggers.com",
-  "www.sfu.ca",
-  "sfu.ca"
-]);
-const ALLOWED_XHR_METHODS = new Set(["GET", "POST"]);
 const ALLOWED_EXTENSION_PAGES = new Set(["taken-courses.html", "settings.html"]);
 const STORAGE_PREFIX = "course-rmp-helper-v2:";
-const LOG_KEY = STORAGE_PREFIX + "action-log";
-const LOG_SCHEMA_VERSION = "sfu-helper-log/v2";
+const LOG_KEY = STORAGE_PREFIX + "action-log-v3";
+const LEGACY_LOG_KEY = STORAGE_PREFIX + "action-log";
+const LOG_MODES = new Set(["production", "debug", "performance"]);
+const LOG_MODE_KEY = STORAGE_PREFIX + "log-mode";
+const logModeReady = chrome.storage.local.get(LOG_MODE_KEY).then(data => data[LOG_MODE_KEY]).catch(() => "production");
+let logMode;
+const LOG_SCHEMA_VERSION = "sfu-helper-log/v3";
 const LOG_MAX_ENTRIES = 1200;
 const LOG_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const LOG_FLUSH_DELAY_MS = 750;
@@ -30,176 +28,11 @@ const LOG_FLUSH_MAX_BATCH = 80;
 let logWriteQueue = Promise.resolve();
 let logFlushTimer = null;
 let pendingLogEntries = [];
-let logSequence = 0;
-const LOG_SESSION_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-function setMemoryCacheEntry(key, value) {
-  if (memoryCache.has(key)) memoryCache.delete(key);
-  memoryCache.set(key, value);
-  while (memoryCache.size > BACKGROUND_MEMORY_CACHE_LIMIT) {
-    const oldestKey = memoryCache.keys().next().value;
-    if (oldestKey === undefined) break;
-    memoryCache.delete(oldestKey);
-  }
-  return value;
-}
-
-function isAllowedSender(sender = {}) {
-  const ownOrigin = chrome.runtime.getURL("");
-  const candidates = [sender.url, sender.origin, sender.documentUrl]
-    .map((value) => String(value || "").trim())
-    .filter(Boolean);
-  if (!candidates.length) return true;
-
-  return candidates.some((rawUrl) => {
-    if (rawUrl.startsWith(ownOrigin)) return true;
-    try {
-      const url = new URL(rawUrl);
-      const host = url.hostname.toLowerCase();
-      return host === "sfu.ca" || host.endsWith(".sfu.ca");
-    } catch {
-      return false;
-    }
-  });
-}
-
-function safeString(value, limit = 500) {
-  return String(value ?? "").replace(/[\r\n\t]+/g, " ").slice(0, limit);
-}
-
-function redactUrl(value) {
-  try {
-    const url = new URL(String(value || ""));
-    const sensitive = /token|key|pass|password|auth|session|sid|jwt|secret|code/i;
-    for (const key of Array.from(url.searchParams.keys())) {
-      if (sensitive.test(key)) url.searchParams.set(key, "[redacted]");
-    }
-    return url.href.slice(0, 600);
-  } catch {
-    return safeString(value, 600);
-  }
-}
-
-function tryParseJson(value) {
-  try { return JSON.parse(String(value || "")); } catch { return null; }
-}
-
-function graphqlOperationNameFromBody(data) {
-  const parsed = tryParseJson(data);
-  const query = parsed && parsed.query ? String(parsed.query) : "";
-  const match = query.match(/\b(?:query|mutation)\s+([A-Za-z0-9_]+)/);
-  return match ? match[1] : "";
-}
-
-function summarizeGraphqlRequestBody(data) {
-  const parsed = tryParseJson(data);
-  if (!parsed) return {};
-  const vars = parsed.variables || {};
-  const queryVar = vars.query && typeof vars.query === "object" ? vars.query : null;
-  return {
-    operation: graphqlOperationNameFromBody(data),
-    variables: {
-      text: safeString(vars.text ?? queryVar?.text ?? "", 120),
-      schoolID: safeString(vars.schoolID ?? queryVar?.schoolID ?? "", 80),
-      first: typeof vars.first === "number" ? vars.first : "",
-      after: vars.after ? "[cursor]" : "",
-      id: vars.id ? safeString(vars.id, 80) : ""
-    }
-  };
-}
-
-function summarizeGraphqlResponseText(responseText) {
-  const parsed = tryParseJson(responseText);
-  if (!parsed) {
-    return {
-      parseable: false,
-      preview: safeString(responseText, 500)
-    };
-  }
-  const data = parsed.data || {};
-  const teachers = data?.newSearch?.teachers?.edges;
-  const batchTeacherKeys = data?.newSearch && typeof data.newSearch === "object"
-    ? Object.keys(data.newSearch).filter((key) => /^teacher\d+$/i.test(key))
-    : [];
-  const batchRatingKeys = data && typeof data === "object"
-    ? Object.keys(data).filter((key) => /^teacher\d+$/i.test(key))
-    : [];
-  const autocompleteTeachers = data?.autocomplete?.teachers?.edges;
-  const ratingEdges = data?.node?.ratings?.edges;
-  const node = data?.node || null;
-  return {
-    parseable: true,
-    dataKeys: data && typeof data === "object" ? Object.keys(data).slice(0, 12) : [],
-    errors: Array.isArray(parsed.errors) ? parsed.errors.slice(0, 5).map((error) => ({
-      message: safeString(error?.message || error, 260),
-      path: Array.isArray(error?.path) ? error.path.join(".") : ""
-    })) : [],
-    teacherEdges: Array.isArray(teachers) ? teachers.length : (teachers === null ? "null" : "missing"),
-    batchTeacherAliases: batchTeacherKeys.length,
-    batchRatingAliases: batchRatingKeys.length,
-    autocompleteTeacherEdges: Array.isArray(autocompleteTeachers) ? autocompleteTeachers.length : (autocompleteTeachers === null ? "null" : "missing"),
-    ratingEdges: Array.isArray(ratingEdges) ? ratingEdges.length : (ratingEdges === null ? "null" : "missing"),
-    nodeType: node && typeof node === "object" ? safeString(node.__typename || node.id || "node", 80) : ""
-  };
-}
-
-function summarizeHtmlResponseText(responseText) {
-  const text = String(responseText || "");
-  return {
-    responseBytes: text.length,
-    hasProfessorLinks: /\/professor\/\d+/.test(text),
-    hasNextData: /__NEXT_DATA__/.test(text),
-    hasCloudflare: /cloudflare|cf-chl|Just a moment/i.test(text),
-    title: safeString((text.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || "", 160),
-    preview: safeString(text.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " "), 500)
-  };
-}
-
-function sanitizeLogValue(value, depth = 0) {
-  if (value === undefined || value === null) return undefined;
-  if (depth > 5) return safeString(value, 300);
-  if (["number", "boolean"].includes(typeof value)) return value;
-  if (typeof value === "string") return /https?:\/\//i.test(value) ? redactUrl(value) : safeString(value, 700);
-  if (Array.isArray(value)) return value.slice(0, 30).map((item) => sanitizeLogValue(item, depth + 1)).filter((item) => item !== undefined);
-  if (typeof value === "object") {
-    const output = {};
-    for (const [key, child] of Object.entries(value).slice(0, 60)) {
-      if (/password|token|secret|authorization|cookie|jwt/i.test(key)) {
-        output[key] = "[redacted]";
-        continue;
-      }
-      const sanitized = sanitizeLogValue(child, depth + 1);
-      if (sanitized !== undefined) output[safeString(key, 80)] = sanitized;
-    }
-    return output;
-  }
-  return safeString(value, 300);
-}
-
-function normalizeLogEntry(entry = {}) {
-  const at = Number(entry.at) || Date.now();
-  const action = safeString(entry.action || entry.event || "event", 140);
-  const level = ["debug", "info", "warn", "error"].includes(String(entry.level || "").toLowerCase())
-    ? String(entry.level).toLowerCase()
-    : (/error|fail|quota|exception|timeout/i.test(action) ? "warn" : "info");
-
-  return {
-    schemaVersion: LOG_SCHEMA_VERSION,
-    id: `${LOG_SESSION_ID}-${++logSequence}`,
-    sessionId: LOG_SESSION_ID,
-    seq: logSequence,
-    at,
-    timestamp: new Date(at).toISOString(),
-    level,
-    source: safeString(entry.source || "background", 40),
-    component: safeString(entry.component || entry.source || "background", 60),
-    event: action,
-    action,
-    page: safeString(entry.page || "background", 160),
-    path: safeString(entry.path || "", 240),
-    url: entry.url ? redactUrl(entry.url) : undefined,
-    details: sanitizeLogValue(entry.details || {}) || {}
-  };
+function normalizeLogEntry(entry) {
+  const event = SFUDiagnostics.event(entry);
+  const at = Date.now();
+  return { ...event, schemaVersion: LOG_SCHEMA_VERSION, at, timestamp: new Date(at).toISOString() };
 }
 
 async function writeLogEntries(entries = []) {
@@ -208,7 +41,7 @@ async function writeLogEntries(entries = []) {
   const stored = await chrome.storage.local.get(LOG_KEY);
   const existing = Array.isArray(stored[LOG_KEY]) ? stored[LOG_KEY] : [];
   const next = existing
-    .filter((item) => item && Number(item.at) >= now - LOG_MAX_AGE_MS)
+    .filter((item) => item?.schemaVersion === LOG_SCHEMA_VERSION && item.at >= now - LOG_MAX_AGE_MS)
     .concat(entries)
     .slice(-LOG_MAX_ENTRIES);
   try {
@@ -236,8 +69,12 @@ function flushLogEntries() {
   return logWriteQueue;
 }
 
-function appendLogEntry(entry = {}) {
-  pendingLogEntries.push(normalizeLogEntry(entry));
+async function appendLogEntry(entry = {}) {
+  const normalized = normalizeLogEntry(entry);
+  const mode = logMode ?? await logModeReady;
+  const warning = normalized.level === "warn" || normalized.level === "error";
+  if (!warning && mode !== "debug" && !(mode === "performance" && /^(network|cache)\./.test(normalized.action))) return;
+  pendingLogEntries.push(normalized);
 
   if (pendingLogEntries.length >= LOG_FLUSH_MAX_BATCH) {
     return flushLogEntries();
@@ -252,187 +89,34 @@ function appendLogEntry(entry = {}) {
   return logWriteQueue;
 }
 
-function logFetchResult(message, response, elapsedMs) {
-  try {
-    const parsed = new URL(message.url || "");
-    const isRmp = /ratemyprofessors\.com$/i.test(parsed.hostname);
-    const isGraphql = isRmp && parsed.pathname === "/graphql";
-    const details = {
-      method: message.method || "GET",
-      host: parsed.hostname,
-      status: response && response.status ? response.status : 0,
-      ok: Boolean(response && response.ok),
-      timedOut: Boolean(response && response.timedOut),
-      error: response && response.error ? response.error : "",
-      durationMs: Math.round(elapsedMs),
-      query: parsed.hostname === "coursys.sfu.ca" || isRmp ? parsed.search.slice(0, 500) : "",
-      responseBytes: response?.responseText ? String(response.responseText).length : 0,
-      finalUrl: response?.finalUrl && response.finalUrl !== message.url ? redactUrl(response.finalUrl) : ""
-    };
-
-    if (isGraphql) {
-      details.graphqlRequest = summarizeGraphqlRequestBody(message.data || "");
-      details.graphqlResponse = summarizeGraphqlResponseText(response?.responseText || "");
-    } else if (isRmp) {
-      details.rmpHtml = summarizeHtmlResponseText(response?.responseText || "");
-    }
-
-    appendLogEntry({
-      source: "background",
-      page: parsed.hostname,
-      path: parsed.pathname,
-      action: "network.fetch",
-      level: response && (response.error || response.timedOut || response.status >= 400 || (details.graphqlResponse?.errors || []).length || details.rmpHtml?.hasCloudflare) ? "warn" : "debug",
-      details
-    });
-  } catch {
-    // Ignore log formatting errors.
-  }
-}
-
-function normalizeHeaders(headers) {
-  const result = {};
-  if (!headers || typeof headers !== "object") return result;
-  const blocked = /^(cookie|set-cookie|host|origin|referer|content-length|connection|proxy-|sec-)/i;
-  for (const [key, value] of Object.entries(headers)) {
-    const name = safeString(key, 80);
-    if (!name || blocked.test(name)) continue;
-    if (typeof value !== "undefined" && value !== null) result[name] = String(value);
-  }
-  return result;
-}
-
-function headersToString(headers) {
-  try {
-    return Array.from(headers.entries()).map(([key, value]) => `${key}: ${value}`).join("\r\n");
-  } catch {
-    return "";
-  }
-}
-
-async function extensionFetch({ method = "GET", url, headers = {}, data = null, timeout = 0, bypassCache = false }) {
-  const normalizedMethod = String(method || "GET").toUpperCase();
-  if (!ALLOWED_XHR_METHODS.has(normalizedMethod)) {
-    return { error: "Method not allowed", status: 0, responseText: "", finalUrl: url || "" };
-  }
-
-  if (!url || !/^https?:\/\//i.test(url)) {
-    return { error: "Invalid URL", status: 0, responseText: "", finalUrl: url || "" };
-  }
-
-  if (data !== null && data !== undefined && String(data).length > BACKGROUND_MAX_REQUEST_BODY_BYTES) {
-    return { error: "Request body too large", status: 0, responseText: "", finalUrl: url || "" };
-  }
-
-  let parsedUrl = null;
-  try {
-    parsedUrl = new URL(url);
-  } catch {
-    return { error: "Invalid URL", status: 0, responseText: "", finalUrl: url || "" };
-  }
-
-  if (!ALLOWED_XHR_HOSTS.has(parsedUrl.hostname)) {
-    return { error: "Host not allowed", status: 0, responseText: "", finalUrl: url };
-  }
-
-  const cacheKey = `${normalizedMethod}:${url}:${data || ""}`;
-  const isRmpGraphqlPost = normalizedMethod === "POST"
-    && /(^|\.)ratemyprofessors\.com$/i.test(parsedUrl.hostname)
-    && parsedUrl.pathname === "/graphql";
-  if (normalizedMethod === "GET" && !bypassCache && memoryCache.has(cacheKey)) return memoryCache.get(cacheKey);
-  if (isRmpGraphqlPost) {
-    const cached = shortResponseCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) return Promise.resolve({ ...cached.response, sfuHelperBackgroundCache: true });
-    if (cached) shortResponseCache.delete(cacheKey);
-    if (inFlightRequests.has(cacheKey)) return inFlightRequests.get(cacheKey);
-  }
-
-  const controller = new AbortController();
-  let timer = null;
-  const timeoutMs = Math.min(Math.max(Number(timeout) || 0, 0), BACKGROUND_MAX_TIMEOUT_MS);
-  if (timeoutMs > 0) {
-    timer = setTimeout(() => controller.abort(), timeoutMs);
-  }
-
-  const promise = fetch(url, {
-    method: normalizedMethod,
-    headers: normalizeHeaders(headers),
-    body: normalizedMethod === "GET" ? undefined : data,
-    credentials: parsedUrl.hostname === "coursys.sfu.ca" ? "include" : "omit",
-    cache: normalizedMethod === "GET" ? "no-store" : "default",
-    signal: controller.signal
-  }).then(async (response) => {
-    const responseText = await response.text();
-    return {
-      ok: response.ok,
+function logFetchResult(provider, response, elapsedMs) {
+  const failed = !response.ok || response.graphqlError;
+  return appendLogEntry({
+    action: "network.fetch",
+    level: failed ? "warn" : "debug",
+    details: {
+      provider,
       status: response.status,
-      responseText,
-      finalUrl: response.url || url,
-      responseHeaders: headersToString(response.headers)
-    };
-  }).catch((error) => {
-    if (error && error.name === "AbortError") {
-      return { timedOut: true, status: 0, responseText: "", finalUrl: url };
+      ok: Boolean(response.ok),
+      timedOut: Boolean(response.timedOut),
+      cacheHit: response.cacheHit === true,
+      graphqlError: response.graphqlError === true,
+      durationMs: elapsedMs,
+      responseBytes: response.responseText?.length || 0
     }
-    return { error: String(error && error.message ? error.message : error), status: 0, responseText: "", finalUrl: url };
-  }).finally(() => {
-    if (timer) clearTimeout(timer);
   });
-
-  if (normalizedMethod === "GET" && !bypassCache) {
-    setMemoryCacheEntry(cacheKey, promise);
-    promise.then((response) => {
-      if (!response || response.timedOut || response.error || response.status < 200 || response.status >= 300) {
-        memoryCache.delete(cacheKey);
-      }
-    }).catch(() => memoryCache.delete(cacheKey));
-  } else if (isRmpGraphqlPost) {
-    inFlightRequests.set(cacheKey, promise);
-    promise.then((response) => {
-      inFlightRequests.delete(cacheKey);
-      if (response && !response.timedOut && !response.error && response.status >= 200 && response.status < 300) {
-        shortResponseCache.set(cacheKey, {
-          expiresAt: Date.now() + RMP_GRAPHQL_RESPONSE_CACHE_MS,
-          response
-        });
-        if (shortResponseCache.size > 120) {
-          const oldestKey = shortResponseCache.keys().next().value;
-          if (oldestKey !== undefined) shortResponseCache.delete(oldestKey);
-        }
-      }
-    }).catch(() => inFlightRequests.delete(cacheKey));
-  }
-  return promise;
 }
 
-try {
-  self.addEventListener("error", (event) => {
-    appendLogEntry({
-      source: "background",
-      level: "error",
-      action: "runtime.error",
-      details: { message: event.message || "error", filename: event.filename || "", line: event.lineno || 0, column: event.colno || 0 }
-    });
-  });
-  self.addEventListener("unhandledrejection", (event) => {
-    appendLogEntry({
-      source: "background",
-      level: "error",
-      action: "runtime.unhandledRejection",
-      details: { reason: event.reason && event.reason.stack ? event.reason.stack : String(event.reason || "") }
-    });
-  });
-} catch {
-  // Some extension contexts do not expose these listeners.
-}
-
-appendLogEntry({
-  source: "background",
-  level: "info",
-  action: "extension.backgroundStarted",
-  details: { sessionId: LOG_SESSION_ID }
+self.addEventListener("error", event => {
+  event.preventDefault();
+  void appendLogEntry({ level: "error", action: "runtime.error" });
 });
-
+self.addEventListener("unhandledrejection", event => {
+  event.preventDefault();
+  void appendLogEntry({ level: "error", action: "runtime.unhandledRejection" });
+});
+void appendLogEntry({ action: "extension.backgroundStarted" });
+void chrome.storage.local.remove(LEGACY_LOG_KEY).catch(() => {});
 
 const REMOVED_FEATURE_STORAGE_PREFIXES = [
   "course-rmp-helper-v2:smart-planner-v2:",
@@ -480,107 +164,319 @@ chrome.runtime.onInstalled.addListener(() => {
   cleanupRemovedPlannerData();
 });
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (!message || typeof message !== "object") return false;
+const featureOrigins = new Set([
+  "https://coursys.sfu.ca", "https://www.sfu.ca", "https://sfu.ca", "https://go.sfu.ca",
+  "https://sims.erp.sfu.ca", "https://myschedule.erp.sfu.ca"
+]);
+const appearanceOrigins = new Set([
+  "https://app.crowdmark.com", "https://coursediggers.com", "https://www.coursediggers.com"
+]);
+const ownPages = new Set(["popup.html", "settings.html", "taken-courses.html"]);
+const migrationVersionKey = STORAGE_PREFIX + "academic-storage-version";
+const { key: settingsKey, revision: revisionKey, academicFields, protectedKeys } = SFUSettingsStorage;
+const academicVisitOrigins = new Set(["https://go.sfu.ca", "https://sims.erp.sfu.ca"]);
+const calendarOrigins = new Set(["https://sfu.ca", "https://www.sfu.ca"]);
+const emptyAcademicSettings = {
+  takenCourses: [], takenCoursesStartTerm: "", takenCourseSemesters: [], takenCourseCreditCatalog: {},
+  takenCourseDetails: {}, courseCreditCatalog: {}, earnedCredits: 0, studentYearLevel: 1
+};
+const academicReport = STORAGE_PREFIX + "academic-requirements";
+const historyRequest = STORAGE_PREFIX + "course-history-open-request";
+const wqbData = STORAGE_PREFIX + "wqb-course-data";
+const record = value => value && typeof value === "object" && !Array.isArray(value);
+const revisionFor = store => store.revision ?? 0;
 
-  if (message.type === "SFU_HELPER_OPEN_EXTENSION_PAGE") {
-    if (!isAllowedSender(sender)) {
-      sendResponse({ ok: false, error: "Sender not allowed" });
-      return false;
-    }
+const publicPreferenceFields = new Set([
+  "cacheHours", "courSysScoreSortEnabled", "courSysScoreSortScope", "courSysSubjectSearchEnabled",
+  "courseHoverEnabled", "courseProfessorHighlightEnabled", "courseProfessorHighlightLimit",
+  "courseRankHideUnrated", "courseRankScope", "courseWarningEnabled", "displayMode", "graphqlPageSize",
+  "helperEnabled", "maxGraphqlPages", "ratingScope", "rmpCalendarEnabled", "rmpCourSysEnabled",
+  "rmpGoSfuEnabled", "rmpMyScheduleEnabled", "rmpOutlinesEnabled", "scorePillsEnabled",
+  "sfuDarkModeEnabled", "takenCoursesHideEnabled", "theme"
+]);
 
-    const page = String(message.page || "")
-      .split(/[?#]/, 1)[0]
-      .replace(/^\/+/, "");
-    if (!ALLOWED_EXTENSION_PAGES.has(page)) {
-      sendResponse({ ok: false, error: "Page not allowed" });
-      return false;
-    }
+function scalarPreference(value) {
+  return typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value))
+    || (typeof value === "string" && /^[a-z0-9.-]{1,24}$/i.test(value.trim()));
+}
 
-    chrome.tabs.create({ url: chrome.runtime.getURL(page), active: true }, (tab) => {
-      const runtimeError = chrome.runtime.lastError;
-      if (runtimeError) {
-        appendLogEntry({
-          source: "background",
-          component: "navigation",
-          level: "error",
-          action: "extensionPage.openFailed",
-          details: { page, message: runtimeError.message || "Could not open page" }
-        });
-        sendResponse({ ok: false, error: runtimeError.message || "Could not open page" });
-        return;
+function splitSettings(settings) {
+  const entries = Object.entries(settings || {}).filter(([key]) => !REMOVED_SETTINGS_FIELDS.includes(key));
+  return {
+    publicSettings: Object.fromEntries(entries.filter(([key, value]) => publicPreferenceFields.has(key) && scalarPreference(value))),
+    academicSettings: Object.fromEntries(entries.filter(([key]) => academicFields.has(key)))
+  };
+}
+
+async function state() {
+  const store = await SFUAcademicStore.read();
+  const local = await chrome.storage.local.get([settingsKey, migrationVersionKey, ...protectedKeys]);
+  if (store.pendingLegacyPreferences) {
+    await chrome.storage.local.set({
+      [settingsKey]: store.pendingLegacyPreferences, [revisionKey]: revisionFor(store)
+    });
+    const confirmed = (await chrome.storage.local.get(settingsKey))[settingsKey];
+    if (JSON.stringify(confirmed) !== JSON.stringify(store.pendingLegacyPreferences)) throw new Error("Legacy preference verification failed");
+    delete store.pendingLegacyPreferences;
+    await SFUAcademicStore.write(store);
+    return { store, settings: confirmed, hasSettings: true };
+  }
+  if (local[migrationVersionKey] === 2) return { store, settings: local[settingsKey] || {}, hasSettings: local[settingsKey] !== undefined };
+
+  const { publicSettings, academicSettings } = splitSettings(local[settingsKey]);
+  const extras = Object.fromEntries([...protectedKeys].filter(key => local[key] !== undefined).map(key => [key, local[key]]));
+  const carried = { ...store, settings: { ...academicSettings, ...store.settings }, extras: { ...extras, ...store.extras } };
+  await SFUAcademicStore.write(carried);
+  const verified = await SFUAcademicStore.read();
+  if (JSON.stringify(verified) !== JSON.stringify(carried)) throw new Error("Storage migration verification failed");
+  await chrome.storage.local.remove([...protectedKeys]);
+  const update = { [migrationVersionKey]: 2, [revisionKey]: revisionFor(verified) };
+  if (local[settingsKey] !== undefined) update[settingsKey] = publicSettings;
+  await chrome.storage.local.set(update);
+  return { store: verified, settings: publicSettings, hasSettings: local[settingsKey] !== undefined };
+}
+
+function fullSettings(context) {
+  return context.role === "extension" || academicVisitOrigins.has(context.origin);
+}
+
+function canAccessExtra(key, context, write) {
+  if (!protectedKeys.has(key)) return false;
+  if (context.role === "extension") return true;
+  if (key === academicReport) return academicVisitOrigins.has(context.origin) || (!write && calendarOrigins.has(context.origin));
+  if (key === historyRequest) return academicVisitOrigins.has(context.origin);
+  return (key === wqbData || key === STORAGE_PREFIX + "program-progress-preferences") && calendarOrigins.has(context.origin);
+}
+
+function academicProjection(settings, context) {
+  if (fullSettings(context)) return settings;
+  const codes = new Set();
+  const add = course => {
+    const raw = typeof course === "string" ? course : course?.course || course?.code || course?.courseCode;
+    const match = typeof raw === "string" && raw.match(/\b([a-z]{2,6})[\s._-]*(\d{3}[a-z]?)\b/i);
+    if (match) codes.add((match[1] + match[2]).toUpperCase());
+  };
+  const courses = settings?.takenCourses;
+  if (Array.isArray(courses)) courses.forEach(add);
+  else if (typeof courses === "string") (courses.match(/\b[a-z]{2,6}[\s._-]*\d{3}[a-z]?\b/gi) || []).forEach(add);
+  const semesters = settings?.takenCourseSemesters;
+  if (Array.isArray(semesters)) {
+    for (const semester of semesters) {
+      for (const field of ["courses", "courseRecords", "courseDetails", "items"]) {
+        if (Array.isArray(semester?.[field])) semester[field].forEach(add);
       }
+    }
+  }
+  const recordFields = new Set(["course", "code", "courseCode", "grade", "credits", "status", "source",
+    "wqb", "wqbVerified", "wqbSource", "section", "wqbDetails"]);
+  const projectRecord = value => typeof value === "string" ? value : Object.fromEntries(
+    Object.entries(value || {}).filter(([key]) => recordFields.has(key))
+  );
+  const projectList = value => Array.isArray(value) ? value.map(projectRecord) : [];
+  const details = Object.fromEntries(Object.entries(settings.takenCourseDetails || {}).map(([course, detail]) =>
+    [course, Object.fromEntries(Object.entries(detail || {}).filter(([key]) =>
+      ["credits", "wqb", "wqbSource", "wqbVerified", "designation"].includes(key)))]
+  ));
+  return {
+    takenCourses: [...codes],
+    takenCourseSemesters: (Array.isArray(semesters) ? semesters : []).filter(record).map(semester => ({
+      termId: semester.termId, label: semester.label, courses: projectList(semester.courses),
+      courseRecords: projectList(semester.courseRecords), courseDetails: projectList(semester.courseDetails),
+      items: projectList(semester.items)
+    })),
+    takenCourseCreditCatalog: settings.takenCourseCreditCatalog || settings.courseCreditCatalog || {},
+    takenCourseDetails: details
+  };
+}
 
-      appendLogEntry({
-        source: "background",
-        component: "navigation",
-        action: "extensionPage.open",
-        details: { page, tabId: tab?.id || 0 }
-      });
-      sendResponse({ ok: true, tabId: tab?.id || 0 });
+async function commitStorage(previous, changes, context, expectedRevision, automatic) {
+  const patch = splitSettings(changes[settingsKey]);
+  const extras = Object.fromEntries(Object.entries(changes).filter(([name]) => name !== settingsKey));
+  if (Object.keys(extras).some(name => !canAccessExtra(name, context, true))) return rejectRequest();
+  const academic = fullSettings(context) ? patch.academicSettings : {};
+  if (automatic && previous.store.deleted) return rejectRequest();
+  const privateUpdate = Object.keys(academic).length > 0 || Object.keys(extras).length > 0;
+  let version = revisionFor(previous.store);
+  if (privateUpdate) {
+    if (expectedRevision !== version) return rejectRequest();
+    version++;
+    await SFUAcademicStore.write({
+      ...previous.store, revision: version, deleted: previous.store.deleted && !Object.hasOwn(extras, academicReport),
+      settings: { ...previous.store.settings, ...academic }, extras: { ...previous.store.extras, ...extras }
     });
-    return true;
   }
+  const update = {};
+  if (Object.keys(patch.publicSettings).length) update[settingsKey] = { ...previous.settings, ...patch.publicSettings };
+  if (privateUpdate) update[revisionKey] = version;
+  if (Object.keys(update).length) await chrome.storage.local.set(update);
+  return { ok: true, revision: version };
+}
 
-  if (message.type === "SFU_RMP_XHR") {
-    if (!isAllowedSender(sender)) {
-      sendResponse({ error: "Sender not allowed", status: 0, responseText: "", finalUrl: message.url || "" });
-      return false;
+let migrationQueue = Promise.resolve();
+
+function serialStorageChange(action) {
+  const next = migrationQueue.then(action);
+  migrationQueue = next.catch(() => {});
+  return next;
+}
+
+function senderContext(sender) {
+  if (sender.id !== chrome.runtime.id || typeof sender.url !== "string") return null;
+  try {
+    const url = new URL(sender.url);
+    const own = chrome.runtime.getURL("");
+    if (sender.url.startsWith(own) && ownPages.has(url.pathname.slice(1))
+        && (!sender.origin || sender.origin === own.slice(0, -1))) return { role: "extension" };
+    if (!Number.isInteger(sender.tab?.id) || !Number.isInteger(sender.frameId) || sender.frameId < 0) return null;
+    const inherited = sender.frameId > 0 && /^about:(blank|srcdoc)$/.test(sender.url);
+    const origin = inherited ? sender.origin : url.origin;
+    if (!origin || (!inherited && sender.origin && sender.origin !== origin)) return null;
+    if (origin === "https://app.crowdmark.com" && sender.frameId === 0) return { role: "crowdmark", origin };
+    if (featureOrigins.has(origin) && (sender.frameId === 0
+        || origin === "https://go.sfu.ca" || origin === "https://sims.erp.sfu.ca")) return { role: "feature", origin };
+    const site = new URL(origin);
+    if (appearanceOrigins.has(origin) || (site.protocol === "https:" && !site.port
+        && (site.hostname === "sfu.ca" || site.hostname.endsWith(".sfu.ca")))) return { role: "appearance", origin };
+  } catch {}
+  return null;
+}
+
+void serialStorageChange(state).catch(() => {});
+
+const authorized = (roles, run) => ({ roles: new Set(roles.split(" ")), run });
+const rejectRequest = () => ({ ok: false, status: 0, error: "Request rejected", responseText: "" });
+
+async function fetchPublic(operation, message) {
+  if (!operation || !Number.isInteger(message.timeout) || message.timeout < 0 || message.timeout > 30000
+      || typeof message.bypassCache !== "boolean"
+      || ![0, 1].includes(message.priority)) return rejectRequest();
+  const started = performance.now();
+  const response = await SFURequests.request(operation, message);
+  const provider = operation.kind.startsWith("courseDiggers") ? "coursediggers"
+    : operation.kind === "coursys" ? "coursys" : operation.method === "POST" || operation.kind === "rmpHtml" ? "rmp" : "calendar";
+  void logFetchResult(provider, response, performance.now() - started);
+  return { ...response, finalUrl: operation.url };
+}
+
+const routes = new Map([
+  ["SFU_HELPER_OPEN_EXTENSION_PAGE", authorized("feature", async message => {
+    if (!ALLOWED_EXTENSION_PAGES.has(message.page)) return rejectRequest();
+    const tab = await chrome.tabs.create({ url: chrome.runtime.getURL(message.page), active: true });
+    return { ok: true, tabId: tab?.id || 0 };
+  })],
+  ["SFU_PUBLIC_GET", authorized("feature", message => {
+    const operation = SFUApiOperations.getOperation(message.url);
+    if (operation?.kind !== message.operation) return rejectRequest();
+    return fetchPublic(operation, message);
+  })],
+  ["SFU_RMP_GRAPHQL", authorized("feature", message => {
+    const operation = SFUApiOperations.graphqlOperation(message.operation, message.variables);
+    return fetchPublic(operation, message);
+  })],
+  ["SFU_STORAGE_GET", authorized("extension feature", (message, sender, context) => serialStorageChange(async () => {
+    if (!Array.isArray(message.keys) || message.keys.length > protectedKeys.size + 1
+        || message.keys.some(key => key !== settingsKey && !canAccessExtra(key, context, false))) return rejectRequest();
+    const current = await state();
+    const data = Object.fromEntries(message.keys.filter(key => key !== settingsKey && current.store.extras?.[key] !== undefined)
+      .map(key => [key, current.store.extras[key]]));
+    if (message.keys.includes(settingsKey)) {
+      const projected = academicProjection({ ...emptyAcademicSettings, ...current.store.settings }, context);
+      data[settingsKey] = message.view === "taken-codes"
+        ? { takenCourses: projected.takenCourses, takenCoursesHideEnabled: current.settings.takenCoursesHideEnabled,
+          helperEnabled: current.settings.helperEnabled }
+        : { ...current.settings, ...projected };
     }
-    const startedAt = performance.now();
-    extensionFetch(message).then((response) => {
-      logFetchResult(message, response, performance.now() - startedAt);
-      sendResponse(response);
-    });
-    return true;
-  }
-
-  if (message.type === "SFU_RMP_APPEND_LOG") {
-    const entry = message.entry || {};
-    if (String(entry.level || "info").toLowerCase() === "debug") {
-      sendResponse({ ok: true, skipped: true });
-      return false;
-    }
-    appendLogEntry(entry).then(() => sendResponse({ ok: true }));
-    return true;
-  }
-
-  if (message.type === "SFU_RMP_GET_LOGS") {
-    flushLogEntries().then(() => chrome.storage.local.get(LOG_KEY)).then((stored) => {
-      sendResponse({
-        ok: true,
-        schemaVersion: LOG_SCHEMA_VERSION,
-        sessionId: LOG_SESSION_ID,
-        maxEntries: LOG_MAX_ENTRIES,
-        maxAgeMs: LOG_MAX_AGE_MS,
-        entries: Array.isArray(stored[LOG_KEY]) ? stored[LOG_KEY] : []
-      });
-    }).catch((error) => sendResponse({ ok: false, error: String(error && error.message ? error.message : error), entries: [] }));
-    return true;
-  }
-
-  if (message.type === "SFU_RMP_RESET_LOG") {
-    if (logFlushTimer) {
-      clearTimeout(logFlushTimer);
-      logFlushTimer = null;
-    }
+    return { ok: true, data, revision: revisionFor(current.store) };
+  }))],
+  ["SFU_STORAGE_SET", authorized("extension feature", (message, sender, context) => serialStorageChange(async () => {
+    if (!record(message.data) || JSON.stringify(message.data).length > 6 * 1024 * 1024
+        || (settingsKey in message.data && !record(message.data[settingsKey]))) return rejectRequest();
+    return commitStorage(await state(), message.data, context, message.revision, message.automatic === true);
+  }))],
+  ["SFU_STORAGE_REMOVE", authorized("extension feature", (message, sender, context) => serialStorageChange(async () => {
+    if (!canAccessExtra(message.key, context, true)) return rejectRequest();
+    const { store } = await state();
+    if (!Object.hasOwn(store.extras || {}, message.key)) return { ok: true, revision: revisionFor(store) };
+    delete store.extras[message.key];
+    store.revision = revisionFor(store) + 1;
+    await SFUAcademicStore.write(store);
+    await chrome.storage.local.set({ [revisionKey]: store.revision });
+    return { ok: true, revision: store.revision };
+  }))],
+  ["SFU_SETTINGS_MIGRATE_V1", authorized("feature appearance crowdmark", (message, sender, context) => serialStorageChange(async () => {
+    const { raw } = message;
+    if (typeof raw !== "string" || raw.length > 4 * 1024 * 1024) return rejectRequest();
+    const current = await state();
+    // Existing extension settings or a deletion take precedence over old mirrors.
+    if (current.hasSettings || current.store.deleted || revisionFor(current.store)) return { ok: true };
+    if (!featureOrigins.has(context.origin)) return { ok: false };
+    let legacy;
+    try { legacy = JSON.parse(raw); } catch { return rejectRequest(); }
+    if (!record(legacy)) return rejectRequest();
+    const { academicSettings, publicSettings } = splitSettings(legacy);
+    await SFUAcademicStore.write({ ...current.store, revision: 1, settings: academicSettings,
+      pendingLegacyPreferences: publicSettings });
+    const verified = await state();
+    return { ok: JSON.stringify(verified.store.settings) === JSON.stringify(academicSettings)
+      && JSON.stringify(verified.settings) === JSON.stringify(publicSettings) };
+  }))],
+  ["SFU_ACADEMIC_DELETE", authorized("extension", () => serialStorageChange(async () => {
+    const { store } = await state();
+    const revision = revisionFor(store) + 1;
+    await SFUAcademicStore.write({ revision, deleted: true, settings: {}, extras: {} });
+    await chrome.storage.local.set({ [revisionKey]: revision, [STORAGE_PREFIX + "academic-auto-sync-paused"]: true });
+    return { ok: true };
+  }))],
+  ["SFU_RMP_APPEND_LOG", authorized("extension feature", async message => {
+    await appendLogEntry(message.entry);
+    return { ok: true };
+  })],
+  ["SFU_RMP_GET_LOGS", authorized("extension", async () => {
+    await flushLogEntries();
+    const stored = await chrome.storage.local.get(LOG_KEY);
+    const entries = Array.isArray(stored[LOG_KEY]) ? stored[LOG_KEY]
+      .filter(entry => entry?.schemaVersion === LOG_SCHEMA_VERSION && entry.at >= Date.now() - LOG_MAX_AGE_MS)
+      .map(entry => ({ ...SFUDiagnostics.event(entry), at: entry.at })) : [];
+    return { ok: true, mode: logMode ?? await logModeReady ?? "production", entries };
+  })],
+  ["SFU_LOG_SET_MODE", authorized("extension", async ({ mode }) => {
+    if (!LOG_MODES.has(mode)) return rejectRequest();
+    await chrome.storage.local.set({ [LOG_MODE_KEY]: mode });
+    logMode = mode;
+    return { ok: true };
+  })],
+  ["SFU_RMP_RESET_LOG", authorized("extension", async () => {
+    clearTimeout(logFlushTimer);
+    logFlushTimer = null;
     pendingLogEntries = [];
-    logWriteQueue = logWriteQueue.then(async () => {
-      await chrome.storage.local.remove(LOG_KEY);
-      await writeLogEntries([normalizeLogEntry({ source: "background", level: "info", action: "log.reset" })]);
-    }).catch(() => {});
-    logWriteQueue.then(() => sendResponse({ ok: true }));
-    return true;
-  }
+    logWriteQueue = logWriteQueue.catch(() => {}).then(() => chrome.storage.local.remove([LOG_KEY, LEGACY_LOG_KEY]));
+    await logWriteQueue;
+    return { ok: true };
+  })],
+  ["SFU_RMP_CLEAR_BACKGROUND_MEMORY_CACHE", authorized("extension", async () => {
+    await SFURequests.clear();
+    await chrome.storage.local.set({ [STORAGE_PREFIX + "cache-revision"]: Date.now() });
+    return { ok: true };
+  })],
+  ["SFU_CROWD_IMAGE", authorized("crowdmark", message => crowdmarkImageBytes(message.url))]
+]);
 
-  if (message.type === "SFU_RMP_CLEAR_BACKGROUND_MEMORY_CACHE") {
-    memoryCache.clear();
-    inFlightRequests.clear();
-    shortResponseCache.clear();
-    appendLogEntry({ source: "background", action: "cache.clearBackground", details: {} });
-    sendResponse({ ok: true });
+for (const action of ["CHECK", "START", "STOP", "DISCARD", "PACK", "LIST", "PAGE", "WORK_DONE", "GET_PAGE", "FINISH"]) {
+  routes.set("SFU_CM_COURSE_" + action, authorized("crowdmark", cmCourseMessage));
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!message || typeof message !== "object" || Array.isArray(message)) return false;
+  const route = routes.get(message.type);
+  if (!route) return false;
+  const context = senderContext(sender);
+  if (!route.roles.has(context?.role)) {
+    sendResponse(rejectRequest());
     return false;
   }
-
-  return false;
+  Promise.resolve().then(() => route.run(message, sender, context)).then(sendResponse, error => {
+    const crowdmarkError = context.role === "crowdmark" && message.type.startsWith("SFU_CM_COURSE_");
+    sendResponse(crowdmarkError ? { ok: false, error: error?.message || "Export failed" } : rejectRequest());
+  });
+  return true;
 });

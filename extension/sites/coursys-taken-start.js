@@ -1,7 +1,6 @@
 (function () {
     "use strict";
 
-    const SETTINGS_KEY = "course-rmp-helper-v2:settings";
     const PENDING = "data-sfu-coursys-taken-pending";
     const HIDDEN = "data-sfu-coursys-taken-early";
     const TABLE_PART = "#courses, #courses > thead, #courses > tbody, #courses > tbody > tr";
@@ -82,12 +81,11 @@
     }).observe(document, {childList:true, subtree:true});
     window.addEventListener("hashchange", refreshRows);
 
-    chrome.storage.onChanged.addListener((changes, area) => {
-        if (area !== "local" || !changes[SETTINGS_KEY]) return;
+    SFUSettingsStorage.watch(settings => {
         receivedUpdate = true;
-        applySettings(changes[SETTINGS_KEY].newValue);
-    });
-    chrome.storage.local.get(SETTINGS_KEY).then(data => {
-        if (!receivedUpdate) applySettings(data[SETTINGS_KEY]);
+        applySettings(settings);
+    }, SFUSettingsStorage.readTakenCodes);
+    SFUSettingsStorage.readTakenCodes().then(settings => {
+        if (!receivedUpdate) applySettings(settings);
     }).catch(() => document.documentElement?.removeAttribute(PENDING));
 })();

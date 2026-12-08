@@ -998,6 +998,10 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] footer {
         }
       });
       observer.observe(document.documentElement || document, { childList: true, subtree: true });
+      return () => {
+        observer.disconnect();
+        pendingRoots.clear();
+      };
     } catch {
       // MutationObserver can fail in transient about:blank frames.
     }
@@ -1186,14 +1190,26 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] footer {
   let documentReady = false;
   let settingsRevision = 0;
   let currentSettings;
+  let darkReaderModule;
+  let stopMarking;
 
-  function applyDarkReader() {
+  async function applyDarkReader() {
     if (!documentReady) return;
     const root = document.documentElement;
     if (!root) return;
 
-    finishAntiFlash();
     const nextEnabled = shouldEnable(currentSettings);
+    if (nextEnabled && usesDarkReader && !window.DarkReader) {
+      const revision = settingsRevision;
+      try {
+        darkReaderModule ||= import(chrome.runtime.getURL("vendor/darkreader.js"));
+        await darkReaderModule;
+      } catch {
+        darkReaderModule = undefined;
+      }
+      if (revision !== settingsRevision) return;
+    }
+    finishAntiFlash();
     if (!usesDarkReader) {
       enabled = nextEnabled;
     } else if (nextEnabled !== enabled) {
@@ -1201,7 +1217,7 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] footer {
         if (nextEnabled) {
           // Capture the original styles after removing the temporary first-paint
           // rules and before Dark Reader modifies the page.
-          markHelperUi(document);
+          stopMarking ??= startHelperUiMarker();
           if (isClfSite || isGoSfuLogin) captureNativeSiteBackground();
           if (isClfSite) {
             captureNativeHeaderBackground();
@@ -1211,6 +1227,8 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] footer {
           window.DarkReader?.enable(DARK_READER_OPTIONS, DARK_READER_FIXES);
         } else {
           window.DarkReader?.disable();
+          stopMarking?.();
+          stopMarking = undefined;
         }
         enabled = window.DarkReader?.isEnabled() === true;
       } catch {
@@ -1239,7 +1257,9 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] footer {
       }
     });
 
-    chrome.runtime?.onMessage?.addListener((message) => {
+    chrome.runtime?.onMessage?.addListener((message, sender) => {
+      const own = chrome.runtime.getURL("");
+      if (sender.id !== chrome.runtime.id || !["popup.html", "settings.html"].some(page => sender.url?.split(/[?#]/, 1)[0] === own + page)) return false;
       if (message?.type === "SFU_RMP_SETTINGS_UPDATED" && message.settings) {
         updateSettings(message.settings);
       }
@@ -1248,7 +1268,6 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursys"] footer {
   }
 
   async function start() {
-    if (usesDarkReader) startHelperUiMarker();
     const settings = await initialSettings;
     documentReady = true;
     if (settingsRevision === 0) updateSettings(settings);

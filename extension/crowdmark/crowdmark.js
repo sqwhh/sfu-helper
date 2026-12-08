@@ -63,7 +63,7 @@
             courseUI.message(`Building ZIP: ${work.title}. Page ${n+1} / ${work.pages}.`);
             const page=await courseRequest('GET_PAGE',{work:i,index:n},signal);pdf.add(api.base64ToBytes(page.base64),page.width,page.height);
           }
-          entry.file=String(i+1).padStart(3,'0')+' - '+api.safeName(work.title)+'.pdf';zip.add(entry.file,new Uint8Array(await pdf.blob().arrayBuffer()));
+          entry.file=String(i+1).padStart(3,'0')+' - '+api.safeName(work.title)+'.pdf';await zip.addBlob(entry.file,pdf.blob(),signal);
         }
         report.works.push(entry);
       }

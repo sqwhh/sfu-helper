@@ -8,10 +8,13 @@
     for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
     crcTable[n] = c >>> 0;
   }
+  function updateCrc(state, bytes) {
+    for (const byte of bytes) state = crcTable[(state ^ byte) & 255] ^ (state >>> 8);
+    return state;
+  }
+
   function crc32(bytes) {
-    let c = 0xffffffff;
-    for (const b of bytes) c = crcTable[(c ^ b) & 255] ^ (c >>> 8);
-    return (c ^ 0xffffffff) >>> 0;
+    return (updateCrc(0xffffffff, bytes) ^ 0xffffffff) >>> 0;
   }
   function safeName(text, fallback = 'work') {
     return String(text || '').normalize('NFC').replace(/[\x00-\x1f<>:"/\\|?*]/g, '_')
@@ -48,16 +51,36 @@
     constructor(limit = 800 * 1024 * 1024) { this.parts = []; this.entries = []; this.size = 0; this.limit = limit; }
     add(name, value) {
       const data = typeof value === 'string' ? encoder.encode(value) : value instanceof Uint8Array ? value : new Uint8Array(value);
+      this.append(name, data, data.length, crc32(data));
+    }
+    async addBlob(name, blob, signal) {
+      if (this.size + blob.size > this.limit) throw Error('Archive is too large. Download individual works instead.');
+      let crc = 0xffffffff;
+      const reader = blob.stream().getReader();
+      try {
+        while (true) {
+          signal?.throwIfAborted();
+          const { done, value } = await reader.read();
+          if (done) break;
+          crc = updateCrc(crc, value);
+        }
+      } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
+      }
+      this.append(name, blob, blob.size, (crc ^ 0xffffffff) >>> 0);
+    }
+    append(name, data, length, crc) {
       const filename = encoder.encode(name);
-      if (this.size + data.length + filename.length + 100 > this.limit) throw Error('Archive is too large. Download individual works instead.');
+      if (this.size + length + filename.length + 100 > this.limit) throw Error('Archive is too large. Download individual works instead.');
       if (this.entries.length >= 65534 || filename.length > 65535) throw Error('Too many files in this archive.');
-      const crc = crc32(data), header = new Uint8Array(30 + filename.length), v = new DataView(header.buffer);
+      const header = new Uint8Array(30 + filename.length), v = new DataView(header.buffer);
       v.setUint32(0, 0x04034b50, true); v.setUint16(4, 20, true); v.setUint16(6, 0x800, true);
       v.setUint16(12, 33, true); // 1980-01-01; deterministic metadata.
-      v.setUint32(14, crc, true); v.setUint32(18, data.length, true); v.setUint32(22, data.length, true);
+      v.setUint32(14, crc, true); v.setUint32(18, length, true); v.setUint32(22, length, true);
       v.setUint16(26, filename.length, true); header.set(filename, 30);
-      this.entries.push({filename, crc, length: data.length, offset: this.size});
-      this.parts.push(header, data); this.size += header.length + data.length;
+      this.entries.push({filename, crc, length, offset: this.size});
+      this.parts.push(header, data); this.size += header.length + length;
     }
     blob() {
       const central = [];
@@ -74,7 +97,24 @@
       return new Blob([...this.parts, ...central, end], {type: 'application/zip'});
     }
   }
-  const api = {crc32, safeName, studentUrl, links, courseForPage, ZipWriter};
+  function bytesToBase64(bytes) {
+    if (typeof bytes.toBase64 === 'function') return bytes.toBase64();
+    const parts = [];
+    for (let index = 0; index < bytes.length; index += 16384) {
+      parts.push(String.fromCharCode(...bytes.subarray(index, index + 16384)));
+    }
+    return btoa(parts.join(''));
+  }
+
+  function base64ToBytes(value) {
+    if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(value);
+    const decoded = atob(value);
+    const bytes = new Uint8Array(decoded.length);
+    for (let index = 0; index < decoded.length; index++) bytes[index] = decoded.charCodeAt(index);
+    return bytes;
+  }
+
+  const api = {bytesToBase64, base64ToBytes, crc32, safeName, studentUrl, links, courseForPage, ZipWriter};
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.SFUCrowdmarkExport = api;
 })(globalThis);

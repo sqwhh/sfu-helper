@@ -206,6 +206,9 @@
 
     function buildBackgroundFetchUrl(api, start, length) {
         const baseUrl = new URL(getAjaxUrl(api), window.location.href);
+        if (baseUrl.origin !== window.location.origin || !/^\/browse\/?$/.test(baseUrl.pathname)) {
+            throw new Error("Unsupported CourSys table endpoint");
+        }
         baseUrl.search = "";
 
         const params = getLastAjaxParams(api) || {};
@@ -285,7 +288,9 @@
                 "Accept": "application/json, text/javascript, */*; q=0.01",
                 "X-Requested-With": "XMLHttpRequest"
             },
-            cache: "no-store"
+            cache: "no-store",
+            redirect: "error",
+            signal: AbortSignal.timeout(20000)
         });
 
         if (!response.ok) throw new Error(`CourSys course request failed (${response.status}).`);
@@ -369,7 +374,9 @@
                 "Accept": "application/json, text/javascript, */*; q=0.01",
                 "X-Requested-With": "XMLHttpRequest"
             },
-            cache: "no-store"
+            cache: "no-store",
+            redirect: "error",
+            signal: AbortSignal.timeout(20000)
         });
 
         if (!response.ok) {

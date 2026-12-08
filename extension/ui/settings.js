@@ -1,7 +1,7 @@
 "use strict";
 
 const STORAGE_PREFIX = "course-rmp-helper-v2:";
-const LOG_KEY = STORAGE_PREFIX + "action-log";
+const LOG_KEY = STORAGE_PREFIX + "action-log-v3";
 const SETTINGS_KEY = STORAGE_PREFIX + "settings";
 const SUBJECT_PREFERENCES_KEY = STORAGE_PREFIX + "subject-preferences";
 const DEFAULT_SETTINGS = {
@@ -231,81 +231,30 @@ function normalizeSettings(value = {}) {
 }
 
 async function loadSettings() {
-  const result = await chrome.storage.local.get(SETTINGS_KEY);
+  const result = await SFUSettingsStorage.get(SETTINGS_KEY);
   settings = normalizeSettings(result[SETTINGS_KEY] || {});
   return settings;
 }
 
 async function saveSettings() {
-  await chrome.storage.local.set({ [SETTINGS_KEY]: settings });
+  await SFUSettingsStorage.set({ [SETTINGS_KEY]: settings });
 }
 
 async function appendPopupLog(action, details = {}, level = "info") {
   try {
     await chrome.runtime.sendMessage({
       type: "SFU_RMP_APPEND_LOG",
-      entry: {
-        at: Date.now(),
-        level,
-        source: "settings",
-        component: "settings",
-        page: "settings",
-        path: "settings.html",
-        action,
-        details
-      }
+      entry: SFUDiagnostics.event({ action, details, level })
     });
   } catch {
     // Logging must not block popup actions.
   }
 }
 
-function redactUrl(value) {
-  try {
-    const url = new URL(String(value || ""));
-    const sensitive = /token|key|pass|password|auth|session|sid|jwt|secret|code/i;
-    for (const key of Array.from(url.searchParams.keys())) {
-      if (sensitive.test(key)) url.searchParams.set(key, "[redacted]");
-    }
-    return url.href;
-  } catch {
-    return String(value || "").slice(0, 700);
-  }
-}
-
-function sanitizeForReport(value, depth = 0) {
-  if (value === undefined || value === null) return value;
-  if (depth > 4) return String(value).slice(0, 500);
-  if (["number", "boolean", "string"].includes(typeof value)) {
-    return typeof value === "string" && new RegExp("^https?://", "i").test(value) ? redactUrl(value) : value;
-  }
-  if (Array.isArray(value)) {
-    const limit = depth <= 1 ? 5000 : 800;
-    return value.slice(0, limit).map((item) => sanitizeForReport(item, depth + 1));
-  }
-  if (typeof value === "object") {
-    const output = {};
-    for (const [key, child] of Object.entries(value)) {
-      if (/password|token|secret|authorization|cookie|jwt/i.test(key)) {
-        output[key] = "[redacted]";
-      } else {
-        output[key] = sanitizeForReport(child, depth + 1);
-      }
-    }
-    return output;
-  }
-  return String(value).slice(0, 500);
-}
-
 async function getStoredLogs() {
-  try {
-    const response = await chrome.runtime.sendMessage({ type: "SFU_RMP_GET_LOGS" });
-    if (response && response.ok && Array.isArray(response.entries)) return response.entries;
-  } catch {
-    // Fall back to direct storage read below.
-  }
-  const stored = await chrome.storage.local.get(LOG_KEY);
-  return Array.isArray(stored[LOG_KEY]) ? stored[LOG_KEY] : [];
+  const response = await chrome.runtime.sendMessage({ type: "SFU_RMP_GET_LOGS" }).catch(() => null);
+  if (!response?.ok || !Array.isArray(response.entries)) return [];
+  return response.entries.map(entry => ({ ...SFUDiagnostics.event(entry), at: entry.at }));
 }
 
 async function getStorageDebugStats() {
@@ -328,89 +277,14 @@ async function getStorageDebugStats() {
   };
 }
 
-async function getActiveTabDebugContext() {
-  const tab = await getActiveTab();
-  const base = tab ? {
-    idAvailable: Boolean(tab.id),
-    url: tab.url ? redactUrl(tab.url) : "",
-    title: tab.title ? String(tab.title).slice(0, 180) : ""
-  } : { idAvailable: false };
-
-  const response = await sendToActiveTab({ type: "SFU_RMP_GET_DEBUG_CONTEXT" });
-  return {
-    tab: base,
-    content: response && response.ok ? response.context : null,
-    contentReachable: Boolean(response && response.ok)
-  };
-}
-
-function buildDebugAnalysis(logs, activeContext) {
-  const entries = Array.isArray(logs) ? logs : [];
-  const byAction = entries.reduce((acc, entry) => {
-    const key = entry?.action || entry?.event || "unknown";
-    acc[key] = (acc[key] || 0) + 1;
-    return acc;
-  }, {});
-  const rmpEvents = entries.filter((entry) => /rmp|ratemyprofessors/i.test(`${entry?.action || ""} ${entry?.component || ""} ${entry?.page || ""} ${entry?.path || ""}`));
-  const graphqlEvents = entries.filter((entry) => entry?.details?.graphqlRequest || entry?.action === "rmp.graphql.response");
-  const rmpFetches = entries.filter((entry) => entry?.action === "network.fetch" && /ratemyprofessors\.com/i.test(entry?.details?.host || entry?.page || ""));
-  const missing = entries.filter((entry) => entry?.action === "rmp.matchMissing");
-  const matched = entries.filter((entry) => entry?.action === "rmp.match");
-  const warnings = entries.filter((entry) => entry?.level === "warn" || entry?.level === "error");
-  const graphqlErrorEvents = graphqlEvents.filter((entry) => {
-    const errors = entry?.details?.graphqlResponse?.errors || entry?.details?.summary?.errors || [];
-    return Array.isArray(errors) && errors.length;
-  });
-  return {
-    note: "Use this section first. It summarizes why RMP did or did not load.",
-    totalLogs: entries.length,
-    actionCounts: byAction,
-    rmp: {
-      events: rmpEvents.length,
-      matched: matched.length,
-      matchMissing: missing.length,
-      networkFetches: rmpFetches.length,
-      graphqlEvents: graphqlEvents.length,
-      graphqlErrorEvents: graphqlErrorEvents.length,
-      recentMissing: missing.slice(-20).map((entry) => entry.details),
-      recentMatches: matched.slice(-20).map((entry) => entry.details),
-      recentGraphqlErrors: graphqlErrorEvents.slice(-20).map((entry) => ({
-        at: entry.timestamp,
-        operation: entry.details?.graphqlRequest?.operation || entry.details?.operation || "",
-        variables: entry.details?.graphqlRequest?.variables || entry.details?.variables || {},
-        errors: entry.details?.graphqlResponse?.errors || entry.details?.summary?.errors || []
-      })),
-      recentRmpFetches: rmpFetches.slice(-25).map((entry) => ({
-        at: entry.timestamp,
-        path: entry.path,
-        status: entry.details?.status,
-        ok: entry.details?.ok,
-        durationMs: entry.details?.durationMs,
-        query: entry.details?.query,
-        graphqlRequest: entry.details?.graphqlRequest,
-        graphqlResponse: entry.details?.graphqlResponse,
-        rmpHtml: entry.details?.rmpHtml
-      }))
-    },
-    activePageRenderedRmp: activeContext?.content?.rmpRendered || [],
-    warnings: warnings.slice(-30).map((entry) => ({
-      at: entry.timestamp,
-      action: entry.action || entry.event,
-      component: entry.component,
-      details: entry.details
-    }))
-  };
-}
-
 async function downloadDebugReport() {
-  const startedAt = Date.now();
   setCacheStatus("Preparing debug report…");
 
   await appendPopupLog("debugReport.requested", { format: "json", source: "popup" });
   const [logs, storageStats, activeContext] = await Promise.all([
     getStoredLogs(),
-    getStorageDebugStats().catch((error) => ({ error: String(error && error.message ? error.message : error) })),
-    getActiveTabDebugContext().catch((error) => ({ error: String(error && error.message ? error.message : error), contentReachable: false }))
+    getStorageDebugStats().catch(() => null),
+    sendToActiveTab({ type: "SFU_RMP_GET_DEBUG_CONTEXT" }).catch(() => null)
   ]);
 
   const manifest = chrome.runtime.getManifest ? chrome.runtime.getManifest() : {};
@@ -418,43 +292,14 @@ async function downloadDebugReport() {
     .filter((entry) => entry && Number(entry.at))
     .sort((a, b) => Number(a.at) - Number(b.at));
 
-  const report = sanitizeForReport({
-    schemaVersion: "sfu-helper-debug-report/v1",
+  const report = {
+    schemaVersion: "sfu-helper-debug-report/v2",
     generatedAt: new Date().toISOString(),
-    generatedBy: "SFU Helper settings",
-    purpose: "Attach this JSON file to a bug report. It contains structured extension events, environment info, sanitized settings, and page debug state.",
-    privacy: {
-      note: "Obvious tokens/password/session-like query parameters are redacted. Review the file before sending if the page URL or course filters are sensitive."
-    },
-    extension: {
-      name: manifest.name || "SFU Helper",
-      version: manifest.version || "unknown",
-      manifestVersion: manifest.manifest_version || null
-    },
-    browser: {
-      userAgent: navigator.userAgent,
-      language: navigator.language,
-      platform: navigator.platform,
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
-      online: navigator.onLine
-    },
-    settingsPage: {
-      settings: normalizeSettings(settings),
-      theme: getEffectiveTheme(),
-      reportBuildDurationMs: Date.now() - startedAt
-    },
-    activePage: activeContext,
+    version: manifest.version || "unknown",
+    activePage: activeContext?.context || null,
     storage: storageStats,
-    logSummary: {
-      count: sortedLogs.length,
-      firstAt: sortedLogs[0]?.timestamp || (sortedLogs[0] ? new Date(Number(sortedLogs[0].at)).toISOString() : null),
-      lastAt: sortedLogs.at(-1)?.timestamp || (sortedLogs.at(-1) ? new Date(Number(sortedLogs.at(-1).at)).toISOString() : null),
-      errors: sortedLogs.filter((entry) => entry.level === "error" || /error|exception|quota|failed/i.test(entry.event || entry.action || "")).length,
-      warnings: sortedLogs.filter((entry) => entry.level === "warn").length
-    },
-    debugAnalysis: buildDebugAnalysis(sortedLogs, activeContext),
     logs: sortedLogs
-  });
+  };
 
   const text = JSON.stringify(report, null, 2);
   const blob = new Blob([text], { type: "application/json;charset=utf-8" });
@@ -477,7 +322,6 @@ async function resetActionLog() {
     setCacheStatus("Log reset cancelled.");
     return;
   }
-  await chrome.storage.local.remove(LOG_KEY);
   try {
     await chrome.runtime.sendMessage({ type: "SFU_RMP_RESET_LOG" });
   } catch {
@@ -705,10 +549,10 @@ async function saveTakenCourses(nextCourses, successMessage = "Taken courses upd
     hidden: settings.takenCoursesHideEnabled
   });
 
-  let response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings });
+  let response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings: SFUSettingsStorage.appearance(settings) });
   if (!response) {
     await new Promise((resolve) => window.setTimeout(resolve, 120));
-    response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings });
+    response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings: SFUSettingsStorage.appearance(settings) });
   }
   markCurrentSiteFromContentResponse(response);
   setStatus(response && response.status ? response.status : "Taken courses saved.");
@@ -843,10 +687,10 @@ async function updateSetting(control, value) {
   await saveSettings();
   await appendPopupLog("settings.update", { control, value, settings: normalizeSettings(settings) });
 
-  let response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings });
+  let response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings: SFUSettingsStorage.appearance(settings) });
   if (!response) {
     await new Promise((resolve) => window.setTimeout(resolve, 120));
-    response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings });
+    response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings: SFUSettingsStorage.appearance(settings) });
   }
   markCurrentSiteFromContentResponse(response);
   setStatus(response && response.status ? response.status : "Settings saved.");
@@ -861,10 +705,10 @@ async function updateMultipleSettings(nextValues, successMessage = "Settings upd
   await saveSettings();
   await appendPopupLog("settings.bulkUpdate", { controls: nextValues, settings: normalizeSettings(settings) });
 
-  let response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings });
+  let response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings: SFUSettingsStorage.appearance(settings) });
   if (!response) {
     await new Promise((resolve) => window.setTimeout(resolve, 120));
-    response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings });
+    response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings: SFUSettingsStorage.appearance(settings) });
   }
   markCurrentSiteFromContentResponse(response);
   setStatus(response && response.status ? response.status : "Settings saved.");
@@ -879,10 +723,10 @@ async function saveSettingsAndNotify(action, details = {}, successMessage = "Set
   await saveSettings();
   await appendPopupLog(action, { ...details, settings: normalizeSettings(settings) });
 
-  let response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings });
+  let response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings: SFUSettingsStorage.appearance(settings) });
   if (!response) {
     await new Promise((resolve) => window.setTimeout(resolve, 120));
-    response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings });
+    response = await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings: SFUSettingsStorage.appearance(settings) });
   }
   markCurrentSiteFromContentResponse(response);
   setStatus(response && response.status ? response.status : "Settings saved.");
@@ -946,10 +790,10 @@ async function exportCourseManagerData() {
   if (exportButton) exportButton.disabled = true;
   try {
     const keys = ["course-rmp-helper-v2:course-details", "course-rmp-helper-v2:academic-requirements", "course-rmp-helper-v2:program-progress-preferences", "course-rmp-helper-v2:wqb-course-data"];
-    const extras = await chrome.storage.local.get(keys);
+    const extras = await SFUSettingsStorage.get(keys);
     const source = { ...settings, takenCourseDetails: { ...(window.SFUCalendarProgramCatalog?.courses || {}), ...(window.SFUWqbCatalog?.courses || {}), ...(extras[keys[0]] || {}), ...(settings.takenCourseDetails || {}) } };
     const enriched = await window.SFUCourseData.enrich(source, (done,total) => setCacheStatus(`Collecting course information ${done}/${total}…`));
-    await chrome.storage.local.set({ [keys[0]]: enriched.settings.takenCourseDetails });
+    await SFUSettingsStorage.set({ [keys[0]]: enriched.settings.takenCourseDetails });
     const courseData = getCourseManagerData(enriched.settings);
     courseData.courseAttempts = enriched.records;
     if(window.SFUWqb){
@@ -958,7 +802,7 @@ async function exportCourseManagerData() {
       courseData.wqbCourseData=hydrated.cache;
       courseData.wqbPolicy={source:window.SFUWqb.RULES,minimumGrade:'C-',note:'Designations belong to the course actually taken, not to equivalent courses. W transfer credit requires an approved designation. Upper-division W must be taken at SFU within the major. A course can fill only one breadth category.'};
       courseData.takenCourseSemesters=courseData.takenCourseSemesters.map(s=>({...s,courseRecords:(s.courseRecords || []).map(r=>({...r,wqbDetails:hydrated.cache[window.SFUWqb.key({...r,termId:s.termId,termLabel:s.label})] || window.SFUWqb.facts({...r,termId:s.termId,termLabel:s.label},hydrated.cache)}))}));
-      await chrome.storage.local.set({[keys[3]]:hydrated.cache});
+      await SFUSettingsStorage.set({[keys[3]]:hydrated.cache});
     }
     courseData.academicRequirements = extras[keys[1]] || null;
     const attemptKeys = new Set(enriched.records.map(record => `${record.termId}|${record.course}`));
@@ -1049,7 +893,7 @@ async function importCourseManagerDataFromFile(file) {
   if (imported.academicRequirements?.requirements) extras["course-rmp-helper-v2:academic-requirements"] = imported.academicRequirements;
   if (imported.programProgressPreferences) extras["course-rmp-helper-v2:program-progress-preferences"] = imported.programProgressPreferences;
   if (imported.wqbCourseData) extras["course-rmp-helper-v2:wqb-course-data"] = imported.wqbCourseData;
-  if (Object.keys(extras).length) await chrome.storage.local.set(extras);
+  if (Object.keys(extras).length) await SFUSettingsStorage.set(extras);
   await saveSettingsAndNotify("courseManager.import", { courses: settings.takenCourses.length }, "Course Planner data imported.");
 }
 
@@ -1101,7 +945,7 @@ async function clearRmpCache() {
     return;
   }
   const allValues = await chrome.storage.local.get(null);
-  const preserved = new Set(['settings','action-log','subject-preferences','academic-requirements','program-progress-preferences','wqb-course-data','course-details','course-card-layout'].map(name=>STORAGE_PREFIX+name));
+  const preserved = new Set(['settings','action-log-v3','log-mode','academic-storage-version','academic-revision','academic-auto-sync-paused','subject-preferences','academic-requirements','program-progress-preferences','wqb-course-data','course-details','course-card-layout'].map(name=>STORAGE_PREFIX+name));
   const keysToDelete = Object.keys(allValues).filter(key=>key.startsWith(STORAGE_PREFIX)&&!preserved.has(key));
   if (keysToDelete.length) await chrome.storage.local.remove(keysToDelete);
 
@@ -1112,12 +956,24 @@ async function clearRmpCache() {
   }
 
   await appendPopupLog("cache.clear", { removed: keysToDelete.length, scope: "extension+content" });
-  const response = await sendToActiveTab({ type: "SFU_RMP_CLEAR_CONTENT_MEMORY_CACHE" });
-  setStatus(response && response.status ? response.status : "Cache cleared.");
+  setStatus("Cache cleared.");
   setCacheStatus(`Cache cleared${keysToDelete.length ? `: ${keysToDelete.length} item(s).` : "."}`);
 }
 
 function setupListeners() {
+  const logModeSelect = document.getElementById("log-mode");
+  chrome.runtime.sendMessage({ type: "SFU_RMP_GET_LOGS" }).then(response => {
+    if (response?.mode) logModeSelect.value = response.mode;
+  }).catch(() => {});
+  logModeSelect.addEventListener("change", async () => {
+    const response = await chrome.runtime.sendMessage({ type: "SFU_LOG_SET_MODE", mode: logModeSelect.value }).catch(() => null);
+    setCacheStatus(response?.ok ? "Logging mode updated." : "Could not update logging mode.");
+  });
+  document.getElementById("delete-academic-data").addEventListener("click", async () => {
+    if (!window.confirm("Delete your saved course history, grades, and Academic Requirements report? Keep a course export if you need a backup.")) return;
+    const response = await chrome.runtime.sendMessage({ type: "SFU_ACADEMIC_DELETE" }).catch(() => null);
+    setCacheStatus(response?.ok ? "Saved academic data deleted." : "Could not delete saved academic data.");
+  });
   document.querySelectorAll(".segment button").forEach((button) => {
     button.addEventListener("click", () => {
       if (button.disabled) return;
@@ -1227,11 +1083,8 @@ function setupListeners() {
 
 function setupStorageSync() {
   if (!chrome?.storage?.onChanged) return;
-  chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== "local") return;
-    const change = changes[SETTINGS_KEY];
-    if (!change || !change.newValue) return;
-    settings = normalizeSettings(change.newValue);
+  SFUSettingsStorage.watch(nextSettings => {
+    settings = normalizeSettings(nextSettings);
     renderControls();
   });
 }
@@ -1268,8 +1121,8 @@ async function init() {
   renderControls();
 
   // Push the saved extension settings to any already-open supported SFU page once.
-  // This prevents stale content-script localStorage from fighting the popup UI.
-  await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings });
+  // Synchronize the active tab once its content script is ready.
+  await sendToActiveTab({ type: "SFU_RMP_SETTINGS_UPDATED", settings: SFUSettingsStorage.appearance(settings) });
   await refreshPageStatus();
   statusTimer = window.setInterval(() => {
     if (document.visibilityState !== "hidden") refreshPageStatus();
