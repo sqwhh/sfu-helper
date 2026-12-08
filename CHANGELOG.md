@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.18.32
+
+- Add a semester difficulty estimate to mySchedule. It uses checked courses, credits, weekly class time, course statistics, and the difficulty ratings of selected instructors.
+- Copy individual Course R panels as PNGs with the course, semester, current selections, and SFU Helper branding.
+- Recognize seasonal offering cycles of up to four years and prioritize published CourSys offerings.
+- Round the SFU Helper icon corners and link directly from the CourseDiggers heading.
+
 ## 3.18.31
 
 - Restore `npm run dev` for launching Chromium, opening the SFU test tabs, and reloading the unpacked extension after source edits. Use `npm run build:dev` for a build with JavaScript source maps.
