@@ -6333,6 +6333,7 @@ ${highlightTitle}`
                 const nextExpanded = wrapper.dataset.expanded !== "true";
                 wrapper.dataset.expanded = nextExpanded ? "true" : "false";
                 panel.hidden = !nextExpanded;
+                if (nextExpanded) panel.querySelector(".sfu-course-hover-history-list").scrollTop = 0;
                 historyToggle.textContent = nextExpanded ? "Hide list" : "Show list";
                 historyToggle.setAttribute("aria-expanded", nextExpanded ? "true" : "false");
                 appendActionLog("courseRanking.historyToggle", {
@@ -6341,6 +6342,7 @@ ${highlightTitle}`
                     totalProfessors: wrapper.dataset.totalProfessors || ""
                 }, "debug", "courseRanking");
                 if (courseHoverState.target && courseHoverState.card) positionCourseHoverCard(courseHoverState.target, courseHoverState.card);
+                if (nextExpanded) revealHistoryList(card, panel.querySelector(".sfu-course-hover-history-list"));
                 return;
             }
 
@@ -6408,6 +6410,22 @@ ${highlightTitle}`
         hideCourseHoverCard();
     }
 
+    function sizeHistoryLists(card) {
+        for (const list of card.querySelectorAll(".sfu-course-hover-history-panel:not([hidden]) .sfu-course-hover-history-list, details[open] .sfu-course-full-history-list")) {
+            if (!list.clientWidth) continue;
+            const rows = list.querySelectorAll(":scope > :not([hidden])");
+            const fifth = rows[4];
+            list.style.maxHeight = rows.length > 5 ? `${fifth.offsetTop + fifth.offsetHeight}px` : "";
+        }
+    }
+
+    function revealHistoryList(card, list) {
+        const bounds = list.getBoundingClientRect();
+        const viewport = card.getBoundingClientRect();
+        const overflow = bounds.bottom - viewport.bottom + 12;
+        if (overflow > 0) card.scrollTop += Math.min(overflow, Math.max(0, bounds.top - viewport.top - 72));
+    }
+
     function positionCourseHoverCard(target, card) {
         if (!target || !card) return;
         // Measure the native layout first; restore only our own reservation rules.
@@ -6431,6 +6449,7 @@ ${highlightTitle}`
             card.setAttribute('role','complementary');card.setAttribute('aria-label','Course insights side panel');
             card.style.position='fixed';card.style.width=`${layout.width}px`;card.style.left=`${layout.left}px`;
             card.style.top=`${margin}px`;card.style.maxHeight=`${maxHeight}px`;card.style.visibility='visible';card.hidden=false;
+            sizeHistoryLists(card);
             return;
         }
         if(!target.isConnected){hideCourseHoverCard();return;}
@@ -6444,6 +6463,7 @@ ${highlightTitle}`
         card.style.top = `${margin + scrollTop}px`;
         card.style.maxHeight = `${maxHeight}px`;
         card.hidden = false;
+        sizeHistoryLists(card);
 
         const width = Math.min(card.offsetWidth || 360, viewportWidth - margin * 2);
         const height = Math.min(card.offsetHeight || card.scrollHeight || 280, maxHeight);
@@ -6505,9 +6525,11 @@ ${highlightTitle}`
             </div>`;
     }
 
-    function prerequisitePlaceholder() {
-        return `<div class="sfu-prerequisite-summary" data-sfu-prerequisite-summary>
-            <div class="sfu-rmp-skeleton-lines sfu-skeleton-deferred" role="status" aria-label="Checking prerequisites">${skeletonShapes(3)}</div>
+    function coursePrerequisiteSectionPlaceholder() {
+        return `<div data-course-card-section="prerequisites">
+            <div class="sfu-prerequisite-summary" data-sfu-prerequisite-summary>
+                <div class="sfu-rmp-skeleton-lines sfu-skeleton-deferred" role="status" aria-label="Checking prerequisites">${skeletonShapes(3)}</div>
+            </div>
         </div>`;
     }
 
@@ -6539,13 +6561,15 @@ ${highlightTitle}`
                 </div>
                 <button type="button" class="sfu-course-hover-close" data-sfu-course-card-close aria-label="Close course ranking">×</button>
             </div>
-            ${prerequisitePlaceholder()}
-            <div class="sfu-rmp-ranking-skeleton" data-sfu-rmp-placeholder="true" role="group" aria-label="Loading professor history and ratings">
-                ${current}
-                <div class="sfu-rmp-skeleton-toolbar">${skeletonShapes(3)}</div>
-                <div class="sfu-course-hover-sections">
-                    ${previewSection(previewNames.slice(0, 5))}
-                    ${previewNames.length > 5 ? previewSection(previewNames.slice(5)) : ""}
+            <div class="sfu-course-card-body">
+                ${coursePrerequisiteSectionPlaceholder()}
+                <div class="sfu-rmp-ranking-skeleton" data-sfu-rmp-placeholder="true" role="group" aria-label="Loading professor history and ratings">
+                    ${current}
+                    <div class="sfu-rmp-skeleton-toolbar">${skeletonShapes(3)}</div>
+                    <div class="sfu-course-hover-sections">
+                        ${previewSection(previewNames.slice(0, 5))}
+                        ${previewNames.length > 5 ? previewSection(previewNames.slice(5)) : ""}
+                    </div>
                 </div>
             </div>
         `;
@@ -6625,6 +6649,7 @@ ${highlightTitle}`
             if (badge) badge.textContent = `#${index + 1}`;
             list.appendChild(row);
         });
+        list.scrollTop = 0;
     }
 
     function addCourseRankingInstructorNames(targetSet, values) {
@@ -6921,7 +6946,7 @@ ${highlightTitle}`
         rankBadge.textContent = isBest ? `Top ${rank}` : isWorst ? `Bottom ${rank}` : `#${rank}`;
 
         titleLine.append(name);
-        if (kind !== "Current") titleLine.append(rankBadge);
+        if (rank) titleLine.append(rankBadge);
 
         const meta = document.createElement("span");
         meta.className = "sfu-course-hover-prof-meta";
@@ -6971,7 +6996,8 @@ ${highlightTitle}`
             info.append(titleLine, meta, source);
             row.append(score, info);
         }
-        const label = kind === "Current" ? "Current instructor" : isBest ? "Best" : isWorst ? "Worst" : "Ranked";
+        const label = kind === "Current" ? "Current instructor" : kind === "Semester" ? "Instructor this semester"
+            : isBest ? "Best" : isWorst ? "Worst" : "Ranked";
         const currentLabel = isCurrentInstructor ? "\nCurrent instructor for the opened section." : "";
         row.title = `${label}: ${item.name}
 Score: ${scoreValue === "?" ? "unavailable" : `${scoreValue}/100`}
@@ -7004,8 +7030,8 @@ CourSys history: ${teachingText}${currentLabel}`;
         card.appendChild(toolbar);
     }
 
-    function updateRankScopeButtons(rankings, scope) {
-        rankings.querySelectorAll("[data-sfu-course-card-rank-scope]").forEach(button => {
+    function updateRankScopeButtons(card, scope) {
+        card.querySelectorAll("[data-sfu-course-card-rank-scope]").forEach(button => {
             const active = button.dataset.sfuCourseCardRankScope === scope;
             button.classList.toggle("active", active);
             button.setAttribute("aria-pressed", String(active));
@@ -7310,6 +7336,8 @@ CourSys history: ${teachingText}${currentLabel}`;
             const season = pattern.seasons.find(item => item.season === selectedSeason);
             historyLabel.textContent = season ? season.label + " history" : "All recorded semesters";
             historyCount.textContent = count + (count === 1 ? " semester" : " semesters");
+            historyList.scrollTop = 0;
+            if (fullHistory.open) sizeHistoryLists(card);
         }
 
         seasons.addEventListener("click", event => {
@@ -7336,6 +7364,7 @@ CourSys history: ${teachingText}${currentLabel}`;
             if (!fullHistory.open) selectedSeason = "";
             filterHistory();
             if (courseHoverState.target && courseHoverState.card) positionCourseHoverCard(courseHoverState.target, courseHoverState.card);
+            if (fullHistory.open && courseHoverState.card?.contains(historyList)) revealHistoryList(courseHoverState.card, historyList);
         });
 
         card.appendChild(panel);
@@ -7379,7 +7408,7 @@ CourSys history: ${teachingText}${currentLabel}`;
         if (pending?.dataset.scope === scope) return;
         pending?.remove();
         rankings.querySelector(".sfu-rmp-scope-error")?.remove();
-        updateRankScopeButtons(rankings, scope);
+        updateRankScopeButtons(card, scope);
         if (rankings.dataset.loadedScope === scope) return;
 
         const skeleton = document.createElement("div");
@@ -7443,8 +7472,10 @@ CourSys history: ${teachingText}${currentLabel}`;
     const COURSE_CARD_SECTIONS = {
         prerequisites: "Prerequisites",
         current: "Section instructor",
+        rankScope: "Rank professors by",
         rankings: "Professor rankings and risks",
         offerings: "Course offering history",
+        teachingScores: "Instructor scores by semester",
         coursediggers: "CourseDiggers",
         teachers: "Historical teachers"
     };
@@ -7454,6 +7485,8 @@ CourSys history: ${teachingText}${currentLabel}`;
         const savedOrder = Array.isArray(value?.order) ? value.order : [];
         const savedHidden = Array.isArray(value?.hidden) ? value.hidden : [];
         const order = savedOrder.map(id => id === "forecast" && !savedOrder.includes("current") ? "current" : id);
+        const rankingsIndex = order.indexOf("rankings");
+        if (rankingsIndex !== -1 && !order.includes("rankScope")) order.splice(rankingsIndex, 0, "rankScope");
         const hidden = savedHidden.filter(id => ids.includes(id) &&
             (id !== "current" || !savedOrder.includes("forecast") || savedHidden.includes("forecast")));
         return { order: [...new Set([...order.filter(id => ids.includes(id)), ...ids])], hidden: [...new Set(hidden)] };
@@ -7549,7 +7582,13 @@ CourSys history: ${teachingText}${currentLabel}`;
     }
 
     function openCourseCardLayoutEditor(button, body) {
-        if (button.getAttribute("aria-expanded") === "true") return;
+        if (button.getAttribute("aria-expanded") === "true") {
+            const editor = body.previousElementSibling;
+            if (editor?.matches(".sfu-course-layout-editor") && !editor.inert) {
+                editor.querySelector("[data-layout-cancel]").click();
+            }
+            return;
+        }
         button.setAttribute("aria-expanded", "true");
         let draft = normalizeCourseCardLayout(courseHoverState.layout);
         const editor = document.createElement("section");
@@ -7766,6 +7805,147 @@ CourSys history: ${teachingText}${currentLabel}`;
         });
     }
 
+    function renderCourseTeachingScores(section, professors, ranking) {
+        const insights = window.SFUCourseInsights;
+        if (!insights) return;
+        const currentTerm = insights.currentAcademicTerm();
+        const byTerm = new Map();
+        for (const professor of [...professors, ...(ranking?.unassignedHistory || [])]) {
+            const terms = [...(professor.terms || []), ...(professor.offeringHistory || []).map(offering => offering.term)];
+            const seen = new Set();
+            for (const value of terms) {
+                const term = insights.parseTerm(value);
+                if (!term?.season || seen.has(term.id)) continue;
+                seen.add(term.id);
+                if (!byTerm.has(term.id)) byTerm.set(term.id, {
+                    ...term, scheduled: term.sortValue > currentTerm.sortValue, instructors: []
+                });
+                if (!professor.historyOnly && !insights.isUnassignedInstructor(professor.name)) {
+                    byTerm.get(term.id).instructors.push(professor);
+                }
+            }
+        }
+        const terms = [...byTerm.values()].sort((a, b) => a.sortValue - b.sortValue).map((term, index) => ({
+            ...term,
+            column: index + 1,
+            shortLabel: `${term.label.slice(0, 2)} ${String(term.year).slice(-2)}`,
+            scores: term.instructors.filter(hasCourseProfessorScore).map(item => Number(item.score))
+        }));
+        const previous = section.querySelector('.sfu-teaching-score-term[aria-pressed="true"]')?.dataset.term;
+        const previousScroll = section.querySelector(".sfu-teaching-score-scroll")?.scrollLeft;
+        const previousView = section.querySelector(".sfu-teaching-score-chart")?.dataset.view;
+        const fitAll = previousView ? previousView === "fit" : terms.length <= 3;
+        const panel = document.createElement("section");
+        panel.className = "sfu-course-teaching-terms sfu-course-teaching-scores";
+        panel.setAttribute("aria-label", "Instructor scores by semester");
+        panel.innerHTML = `
+            <div class="sfu-course-insight-head">
+                <div class="sfu-course-insight-heading">
+                    <strong>Instructor scores by semester</strong>
+                    <span class="sfu-course-insight-source">CourSys</span>
+                </div>
+            </div>`;
+        section.replaceChildren(panel);
+        if (!terms.length) {
+            panel.insertAdjacentHTML("beforeend", '<div class="sfu-course-hover-empty">No recorded teaching semesters.</div>');
+            return;
+        }
+
+        const selected = terms.find(term => term.id === previous) || terms.findLast(term => !term.scheduled) || terms.at(-1);
+        const fitLabels = terms.length <= 3 ? terms : [terms[0], terms.at(-1)];
+        const linePoints = terms.filter(term => term.scores.length).map(term => ({
+            x: term.column - 0.5,
+            y: 100 - term.scores.reduce((sum, score) => sum + score, 0) / term.scores.length
+        }));
+        const linePath = linePoints.map(({ x, y }, index) => {
+            if (!index) return `M ${x} ${y}`;
+            const previousPoint = linePoints[index - 1];
+            // Horizontal tangents make the joins smooth and keep the curve between adjacent averages.
+            const midpoint = (previousPoint.x + x) / 2;
+            return `C ${midpoint} ${previousPoint.y} ${midpoint} ${y} ${x} ${y}`;
+        }).join(" ");
+        panel.insertAdjacentHTML("beforeend", `
+            <div class="sfu-cd-distribution-head">
+                <strong>Score / 100</strong>
+                <span>${ranking?.rankingScope === "course" ? "Course score where available" : "Overall score"}${ranking?.fullData ? "" : " · Partial history"}</span>
+            </div>
+            <div class="sfu-course-hover-rank-switch sfu-teaching-score-view" role="group" aria-label="Chart view">
+                <button type="button" data-view="scroll">Scroll</button>
+                <button type="button" data-view="fit">Fit all</button>
+            </div>
+            <div class="sfu-teaching-score-chart" role="group" aria-label="Instructor scores by CourSys semester"
+                aria-description="The line shows the average instructor score in each semester with scores.">
+                <div class="sfu-teaching-score-axis" aria-hidden="true"><span>100</span><span>50</span><span>0</span></div>
+                <div class="sfu-teaching-score-scroll">
+                    <div class="sfu-teaching-score-plot" style="--terms: ${terms.length}">
+                        ${linePoints.length > 1 ? `<svg class="sfu-teaching-score-line" viewBox="0 0 ${terms.length} 100" preserveAspectRatio="none" aria-hidden="true">
+                            <path d="${linePath}" fill="none" stroke="currentColor" stroke-width="1.5"
+                                vector-effect="non-scaling-stroke" stroke-linecap="round"/>
+                        </svg>` : ""}
+                        ${terms.map(term => {
+                            const scores = [...new Set(term.scores)];
+                            const label = `${term.label}${term.scheduled ? " · Scheduled" : ""} · ${scores.length ? scores.map(score => `${score}/100`).join(", ") : "No score"}`;
+                            return `<button type="button" class="sfu-teaching-score-term" data-term="${term.id}"
+                                style="grid-column: ${term.column}" aria-label="${escapeHtmlAttribute(label)}" aria-pressed="false">
+                                ${scores.map(score => `<span class="sfu-teaching-score-dot" aria-hidden="true" style="bottom: ${score}%"></span>`).join("")}
+                                <span class="sfu-teaching-score-label" aria-hidden="true">${escapeHtml(term.shortLabel)}</span>
+                            </button>`;
+                        }).join("")}
+                    </div>
+                    <div class="sfu-teaching-score-range" aria-hidden="true">
+                        ${fitLabels.map(term => {
+                            const position = 100 * (term.column - 0.5) / terms.length;
+                            return `<span style="--term-position: ${position}%">${escapeHtml(term.shortLabel)}</span>`;
+                        }).join("")}
+                    </div>
+                </div>
+            </div>
+            <div class="sfu-teaching-score-detail" aria-live="polite"></div>`);
+        const chart = panel.querySelector(".sfu-teaching-score-chart");
+        const plot = panel.querySelector(".sfu-teaching-score-plot");
+        const scroll = plot.parentElement;
+        const views = panel.querySelector(".sfu-teaching-score-view");
+        const detail = panel.querySelector(".sfu-teaching-score-detail");
+        function select(term, button) {
+            plot.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+            button.setAttribute("aria-pressed", "true");
+            detail.innerHTML = `<strong>${escapeHtml(term.label)}${term.scheduled ? " · Scheduled" : ""}</strong>`;
+            if (term.instructors.length) {
+                detail.append(...term.instructors.map(item => createCourseHoverProfessorRow(item, 0, "Semester")));
+            } else {
+                detail.insertAdjacentHTML("beforeend", '<div class="sfu-course-hover-empty">Instructor not recorded</div>');
+            }
+        }
+        function setView(view) {
+            chart.dataset.view = view;
+            views.querySelectorAll("button").forEach(button => {
+                const active = button.dataset.view === view;
+                button.classList.toggle("active", active);
+                button.setAttribute("aria-pressed", String(active));
+            });
+        }
+        views.addEventListener("click", event => {
+            const button = event.target.closest("button");
+            if (!button || button.dataset.view === chart.dataset.view) return;
+            setView(button.dataset.view);
+            if (button.dataset.view === "scroll") {
+                const activeTerm = plot.querySelector('[aria-pressed="true"]');
+                scroll.scrollLeft = activeTerm.offsetLeft + (activeTerm.offsetWidth - scroll.clientWidth) / 2;
+            }
+        });
+        plot.addEventListener("click", event => {
+            const button = event.target.closest(".sfu-teaching-score-term");
+            if (button) select(byTerm.get(button.dataset.term), button);
+        });
+        setView(fitAll ? "fit" : "scroll");
+        select(selected, plot.querySelector(`[data-term="${selected.id}"]`));
+        if (!fitAll) {
+            window.requestAnimationFrame(() => {
+                if (chart.dataset.view === "scroll") scroll.scrollLeft = previousScroll ?? scroll.scrollWidth;
+            });
+        }
+    }
+
     function renderCourseHoverRanking(card, courseCode, ranking, keepFrame = false) {
         const settings = loadSettings();
         const limit = 5;
@@ -7789,6 +7969,7 @@ CourSys history: ${teachingText}${currentLabel}`;
 
         let body = keepFrame && card.querySelector(".sfu-course-card-body");
         if (!body) {
+            const prerequisites = card.querySelector('[data-course-card-section="prerequisites"]');
             card.innerHTML = "";
             const header = document.createElement("div");
             header.className = "sfu-course-hover-header";
@@ -7811,8 +7992,12 @@ CourSys history: ${teachingText}${currentLabel}`;
             card.appendChild(body);
             const editButton = header.querySelector(".sfu-course-layout-edit");
             editButton.addEventListener("click", () => openCourseCardLayoutEditor(editButton, body));
-            section("prerequisites").innerHTML = prerequisitePlaceholder();
-            updateCoursePrerequisiteSummary(card, normalized);
+            if (prerequisites) {
+                body.appendChild(prerequisites);
+            } else {
+                body.insertAdjacentHTML("afterbegin", coursePrerequisiteSectionPlaceholder());
+                updateCoursePrerequisiteSummary(card, normalized);
+            }
         } else {
             const count = card.querySelector(".sfu-course-hover-count");
             if (count) {
@@ -7851,15 +8036,15 @@ CourSys history: ${teachingText}${currentLabel}`;
             renderCourseInstructorForecast(instructor, normalized, ranking);
         }
 
-        const rankings = section("rankings");
         const scope = ranking?.rankingScope || settings.courseRankScope;
-        const toolbar = rankings.querySelector(".sfu-course-hover-toolbar");
-        if (toolbar) {
-            [...rankings.children].filter(child => child !== toolbar).forEach(child => child.remove());
-            updateRankScopeButtons(rankings, scope);
+        const rankScope = section("rankScope");
+        if (rankScope.firstElementChild) {
+            updateRankScopeButtons(rankScope, scope);
         } else {
-            renderCourseHoverToolbar(rankings, scope);
+            renderCourseHoverToolbar(rankScope, scope);
         }
+        const rankings = section("rankings");
+        rankings.replaceChildren();
         rankings.dataset.loadedScope = scope;
 
         if (best.length) {
@@ -7893,6 +8078,7 @@ CourSys history: ${teachingText}${currentLabel}`;
         const offerings = section("offerings");
         offerings.replaceChildren();
         renderCourseTeachingTerms(offerings, [...professors, ...(ranking?.unassignedHistory || [])], normalized);
+        renderCourseTeachingScores(section("teachingScores"), professors, ranking);
 
         if (!professors.length) {
             body.querySelector('[data-course-card-section="teachers"]')?.remove();
@@ -8041,18 +8227,26 @@ CourSys history: ${teachingText}${currentLabel}`;
             });
         } catch {
             if (courseHoverState.requestId !== requestId || courseHoverState.currentCourseCode !== normalized || courseHoverState.target !== target) return;
+            const prerequisites = card.querySelector('[data-course-card-section="prerequisites"]');
             card.innerHTML = `
                 <div class="sfu-course-hover-header">
                     <div class="sfu-course-hover-heading">
                         <div class="sfu-course-hover-kicker">Course ranking</div>
                         <div class="sfu-course-hover-title">${escapeHtml(getDisplayCourseCode(normalized))}</div>
-                        ${prerequisitePlaceholder()}
-                        <div class="sfu-course-hover-subtitle">Could not load CourSys/RMP rankings.</div>
                     </div>
                     <button type="button" class="sfu-course-hover-close" data-sfu-course-card-close aria-label="Close course ranking">×</button>
                 </div>
+                <div class="sfu-course-card-body">
+                    <div class="sfu-course-hover-subtitle">Could not load CourSys/RMP rankings.</div>
+                </div>
             `;
-            updateCoursePrerequisiteSummary(card, normalized);
+            const body = card.querySelector(".sfu-course-card-body");
+            if (prerequisites) {
+                body.prepend(prerequisites);
+            } else {
+                body.insertAdjacentHTML("afterbegin", coursePrerequisiteSectionPlaceholder());
+                updateCoursePrerequisiteSummary(card, normalized);
+            }
             positionCourseHoverCard(target, card);
         }
     }
@@ -12798,8 +12992,6 @@ CourSys history: ${teachingText}${currentLabel}`;
 
             #sfu-course-hover-card .sfu-course-hover-all-section {
                 margin-top: 10px;
-                max-height: 340px;
-                overflow: auto;
             }
 
             #sfu-course-hover-card .sfu-course-hover-prof-meta {
@@ -13006,9 +13198,6 @@ CourSys history: ${teachingText}${currentLabel}`;
 
             #sfu-course-hover-card .sfu-course-hover-history-panel {
                 margin-top: 8px;
-                max-height: 268px;
-                overflow: auto;
-                overscroll-behavior: contain;
             }
 
             #sfu-course-hover-card .sfu-course-hover-history-panel[hidden] {
@@ -13064,7 +13253,10 @@ CourSys history: ${teachingText}${currentLabel}`;
             }
 
             #sfu-course-hover-card .sfu-course-hover-history-list {
-                display: block;
+                position: relative;
+                overflow-y: auto;
+                scrollbar-gutter: stable;
+                overscroll-behavior: contain;
             }
 
             @media (max-width: 560px) {

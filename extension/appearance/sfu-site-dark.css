@@ -95,6 +95,22 @@ html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursediggers"] .cp
   background-color: #232525 !important;
 }
 
+/* Google Charts uses the same dark fill for all grade columns. */
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursediggers"] #js-chart {
+  & svg rect[fill="#2f3943" i] { fill: #97caff !important; }
+  & svg rect[fill="#cccccc" i] { fill: #535d68 !important; }
+  & svg rect[fill="#333333" i] { fill: #97a5b3 !important; }
+  & svg text { fill: #e6edf5 !important; }
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursediggers"] :is(.bar-back, .bar-back-small) {
+  background-color: #414851 !important;
+}
+
+html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="coursediggers"] :is(.bar-front, .bar-front-small) {
+  filter: invert(1) hue-rotate(180deg);
+}
+
 /* Canvas uses independently painted dashboard layers and a sticky title. */
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="canvas"] body:has(#dashboard),
 html[data-sfu-helper-dark-reader="on"][data-sfu-helper-site="canvas"] #application:has(#dashboard) :is(#wrapper, #right-side-wrapper, #footer) {

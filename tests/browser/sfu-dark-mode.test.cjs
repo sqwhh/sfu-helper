@@ -41,7 +41,10 @@ const pages = new Map([
   </style><main id="dashboard"><div class="ic-Dashboard-header"><div class="ic-Dashboard-header__layout">Dashboard</div></div><div class="ic-DashboardCard">
   <div class="ic-DashboardCard__header_hero" style="background-image:${wordmark}">Course banner</div>
   <div class="ic-DashboardCard__header_content"><span class="ic-DashboardCard__header-subtitle">Course title</span></div></div></main>`],
-  ...courseDiggersUrls.map(url => [url, '<main class="cp-top-section">Course ratings</main>']),
+  ...courseDiggersUrls.map(url => [url, `<main class="cp-top-section">
+   <div id="js-chart"><svg><rect width="40" height="60" fill="#2f3943"/><text fill="#222222">B+</text></svg></div>
+   <div class="bar-back"></div><div class="bar-front" style="background-color:rgb(0,0,0)"></div>
+  </main>`]),
   [crowdmarkUrl, `<style>
     body {color:#2f3239;background:#fff}
     .cm-assignment__header, .score-view__page-container, .comment__preview {background:#fff}
@@ -216,10 +219,15 @@ test('Installed SFU dark mode handles the login flow, PeopleSoft frames and resp
       await waitForTheme(page, 'on', 'coursediggers');
       assert.equal(await page.evaluate(key => localStorage.getItem(key), K + 'settings'), null);
       assert.equal(await css(page.locator('.cp-top-section'), 'background-color'), 'rgb(35, 37, 37)');
+      assert.equal(await css(page.locator('#js-chart rect'), 'fill'), 'rgb(151, 202, 255)');
+      assert.equal(await css(page.locator('#js-chart text'), 'fill'), 'rgb(230, 237, 245)');
+      assert.match(await css(page.locator('.bar-front'), 'filter'), /invert/);
     }
     await setTheme({ sfuDarkModeEnabled: false });
     await waitForTheme(page, 'off', 'coursediggers');
     assert.equal(await css(page.locator('.cp-top-section'), 'background-color'), 'rgba(0, 0, 0, 0)');
+    assert.equal(await css(page.locator('#js-chart rect'), 'fill'), 'rgb(47, 57, 67)');
+    assert.equal(await css(page.locator('.bar-front'), 'filter'), 'none');
   });
 
   await t.test('Crowdmark themes its interface while leaving native paper and feedback colors intact', async () => {

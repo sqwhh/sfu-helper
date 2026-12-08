@@ -14,7 +14,9 @@ a[data-sfu-rmp-skeleton]::after {
   --sfu-skeleton-light: #f5f7fa;
   background: linear-gradient(105deg, var(--sfu-skeleton-base) 32%,
     var(--sfu-skeleton-light) 50%, var(--sfu-skeleton-base) 68%);
-  background-size: 240% 100%;
+  /* At twice the element width, 100% to -100% moves exactly one gradient tile. */
+  background-size: 200% 100%;
+  background-repeat: repeat-x;
   animation: sfu-rmp-shimmer 1.6s linear infinite;
 }
 
