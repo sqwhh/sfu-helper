@@ -1,10 +1,11 @@
 'use strict';
 
 const { spawn } = require('node:child_process');
-const { cp, mkdtemp, readdir, rm, stat } = require('node:fs/promises');
+const { mkdtemp, readdir, rm, stat } = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { prepareDevExtension } = require('./dev-extension.cjs');
 
 const root = path.resolve(__dirname, '..');
 const source = path.join(root, 'extension');
@@ -51,7 +52,7 @@ async function prepare(loadPath) {
   if (loadPath !== build) {
     // Chrome derives the unpacked ID from its path. Keep the previous testing
     // installation and update only files produced by the development build.
-    await cp(build, loadPath, { recursive: true, force: true });
+    prepareDevExtension(build, loadPath);
   }
 }
 

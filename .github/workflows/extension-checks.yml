@@ -34,10 +34,18 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - name: Verify the production extension in Chromium
+      - name: Install PDF inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils
+      - name: Run the browser regression suite
         env:
           SFU_E2E_EXTENSION_DIR: ${{ github.workspace }}/dist/extension
         run: npm run test:browser
+      - name: Verify the production extension in Chromium
+        env:
+          SFU_E2E_EXTENSION_DIR: ${{ github.workspace }}/dist/extension
+        run: npm run test:e2e
       - uses: actions/upload-artifact@v4
         with:
           name: sfu-helper-extension

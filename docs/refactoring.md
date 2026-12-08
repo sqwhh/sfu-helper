@@ -23,8 +23,8 @@ The original baseline was `4c8d8ce` (3.18.29). The current release candidate is 
 ## Verification
 
 - JavaScript syntax and strict type checks passed.
-- Eleven offline unit and integration tests passed.
-- Seven Chromium tests passed against the extracted archive. They cover popup settings, migration and deletion, IndexedDB upgrade and restart, synthetic goSFU import, and offline Crowdmark export.
+- The 11 checks added during the refactor are included in the restored development regression suite.
+- The seven installed-extension checks cover popup settings, migration and deletion, IndexedDB upgrade and restart, synthetic goSFU import, and offline Crowdmark export. The separate browser regression suite exercises additional planner, course, appearance, export, and sharing cases.
 - The ZIP passed `unzip -tq`. The manifest loaded successfully in Chromium. No upload or version tag was created.
 
 ## Performance
@@ -55,6 +55,14 @@ Seven measured navigations per production build against the same CourSys fixture
 | Median renderer task time | 73.6 ms | 72.9 ms |
 | Median renderer JS heap at first control | 4,531.8 KiB | 4,516.8 KiB |
 | Uncompressed extension files | 3,865,678 bytes | 3,870,097 bytes |
+
+## Restored development test suites
+
+The historical development suite was missing from the release branch when the refactor began. Its fixtures and assertions now run alongside the new tests. Unit and browser fixtures use the current runtime message contracts. The previous unrestricted proxy, credential policy, and diagnostic format were replaced in the relevant assertions by checks of the current worker behavior.
+
+The restored run contains 298 unit and integration tests, 62 browser regression checks, and seven installed-extension tests. The optional room-link check using a manually supplied mySchedule snapshot is skipped by default.
+
+Run `npm test` for the offline unit and integration suite, `npm run test:browser` for browser regressions, or `npm run test:e2e` for the installed extension. `npm run test:all` writes a JSON summary and JUnit reports to `dist/test-results`. Set `SFU_TEST_REPORT_DIR` to override the report directory.
 
 ## File inventory
 

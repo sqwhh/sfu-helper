@@ -1,0 +1,677 @@
+'use strict';
+const {test,before,after}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{chromium}=require('playwright'),{ROOT,K,mockPage,modules}=require('./helpers.cjs');
+let browser;before(async()=>browser=await chromium.launch({headless:true,...(process.env.SFU_TEST_CHROMIUM_PATH?{executablePath:process.env.SFU_TEST_CHROMIUM_PATH}: {})}));after(async()=>browser?.close());
+const baseModules=['course-relations.js','data/wqb-catalog.js','modules/course-data.js','modules/course-equivalents.js','modules/academic-requirements.js','modules/program-progress.js','modules/program-pathways.js','modules/program-units.js'];
+for(const fixture of ['applied-mathematics-minor.html','computing-science-spring.html','mbb-major.html','business-major.html','engineering-electronics.html'])test('Browser program UI: '+fixture,async()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../fixtures',fixture),'utf8'),{page,errors}=await mockPage(browser,'program.html',{},html);
+ await page.evaluate(()=>history.replaceState(null,'','/students/calendar/2026/fall/programs/test/major.html'));await modules(page,baseModules);await page.addStyleTag({content:fs.readFileSync(path.join(ROOT,'program-progress.css'),'utf8')});
+ await page.evaluate(()=>SFUProgramProgress.mount());assert.equal(await page.locator('#sfu-program-progress').count(),1);
+ assert.equal(await page.locator('[role="progressbar"]').getAttribute('aria-valuenow'),'0');
+ await page.evaluate(()=>SFUProgramProgress.mount());assert.equal(await page.locator('#sfu-program-progress').count(),1);
+ await page.setViewportSize({width:390,height:844});const fits=await page.locator('#sfu-program-progress').evaluate(n=>n.getBoundingClientRect().right<=innerWidth);assert.ok(fits);
+ await page.evaluate(()=>document.documentElement.dataset.sfuHelperDarkReader='on');const bg=await page.locator('#sfu-program-progress').evaluate(n=>getComputedStyle(n).backgroundColor);assert.equal(bg,'rgb(28, 44, 44)');
+ assert.deepEqual(errors,[]);await page.close();
+});
+const history={takenCoursesStartTerm:'2026-spring',takenCourseSemesters:[{termId:'2026-spring',courseRecords:[{course:'MATH152',grade:'A',credits:3,status:'Taken'}]},{termId:'2026-fall',courseRecords:[{course:'MATH152',grade:'C',credits:3,status:'Taken'},{course:'MBB222',grade:'F',credits:3,status:'Taken'},{course:'HIST102',grade:'A',credits:3,status:'Transfer'}]}]};
+test('Planner actual UI displays weighted GPA and earned-credit exclusions',async()=>{const {page,errors}=await mockPage(browser,'taken-courses.html',{[K+'settings']:history});await page.waitForFunction(()=>document.querySelector('#gpa-value')?.textContent==='2.00');assert.equal(await page.locator('#gpa-credits-count').innerText(),'6');assert.equal(await page.locator('#gpa-retake-excluded').innerText(),'1');assert.equal(await page.evaluate(()=>calculateEarnedCreditSummary().earnedCredits),6);assert.deepEqual(errors,[]);await page.close();});
+test('Planner invalid grade is cleared; a valid edit saves and recomputes',async()=>{const {page,errors}=await mockPage(browser,'taken-courses.html',{[K+'settings']:history});await page.waitForSelector('.grade-input');const row=page.locator('.course-record-row[data-course="MBB222"]');await row.locator('.grade-input').fill('A+++');await row.locator('.grade-input').press('Enter');await page.waitForFunction(()=>__store['course-rmp-helper-v2:settings'].takenCourseSemesters.flatMap(s=>s.courseRecords).find(r=>r.course==='MBB222').grade==='');await page.locator('.course-record-row[data-course="MBB222"] .grade-input').fill('A-');await page.locator('.course-record-row[data-course="MBB222"] .grade-input').press('Enter');await page.waitForFunction(()=>__store['course-rmp-helper-v2:settings'].takenCourseSemesters.flatMap(s=>s.courseRecords).find(r=>r.course==='MBB222').grade==='A-');assert.deepEqual(errors,[]);await page.close();});
+test('Settings actual UI exports JSON with metadata and pinned subjects',async()=>{const {page,errors}=await mockPage(browser,'settings.html',{[K+'settings']:history,[K+'subject-preferences']:{pinnedSubjects:['MBB','CMPT']}});await page.waitForSelector('#export-settings');const event=page.waitForEvent('download');await page.locator('#export-settings').click();const d=await event;const content=JSON.parse(fs.readFileSync(await d.path(),'utf8'));assert.equal(content.schemaVersion,'sfu-helper-settings-export/v1');assert.deepEqual(content.subjectPreferences.pinnedSubjects,['MBB','CMPT']);assert.deepEqual(errors,[]);await page.close();});
+test('Settings actual file import preserves theme; clear cache keeps APR/preferences',async()=>{const seed={[K+'settings']:{...history,theme:'dark'},[K+'academic-requirements']:{requirements:[{title:'test'}]},[K+'program-progress-preferences']:{test:{Stream:true}},[K+'rmp:test']:{cached:true}};const {page,errors}=await mockPage(browser,'settings.html',seed);page.on('dialog',d=>d.accept());await page.waitForSelector('#import-course-data-input',{state:'attached'});await page.locator('#import-course-data-input').setInputFiles({name:'courses.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:'sfu-helper-course-manager-export/v2',courseManager:{takenCourseSemesters:[{termId:'2026-fall',courseRecords:[{course:'MBB231',grade:'A',credits:3,status:'Taken'}]}]}}))});await page.waitForFunction(()=>__store['course-rmp-helper-v2:settings'].takenCourseSemesters[0]?.courseRecords?.[0]?.course==='MBB231');await page.locator('.advanced-panel > summary').click();await page.locator('#clear-cache').click();await page.waitForFunction(()=>!__store['course-rmp-helper-v2:rmp:test']);assert.equal(await page.evaluate(()=>__store['course-rmp-helper-v2:settings'].theme),'dark');assert.ok(await page.evaluate(()=>__store['course-rmp-helper-v2:academic-requirements']));assert.ok(await page.evaluate(()=>__store['course-rmp-helper-v2:program-progress-preferences']));assert.deepEqual(errors,[]);await page.close();});
+test('Native actual MATH152 prerequisite sentence: alternative grades and cleanup',async()=>{const data=require('../fixtures/public-outlines.json').responses.find(x=>x.url.includes('/math/152/')).data.info.prerequisites;const linked=data.replace(/MATH (\d{3})/g,'<a href="https://www.sfu.ca/students/calendar/2026/fall/courses/math/$1.html">MATH $1</a>');const {page,errors}=await mockPage(browser,'program.html',{},`<html><body><div class="course-description">Prerequisite: ${linked}</div></body></html>`);await page.evaluate(()=>history.replaceState(null,'','/students/calendar/2026/fall/programs/test.html'));await modules(page,['modules/course-data.js','course-relations.js','modules/prerequisites.js','modules/calendar-prerequisites.js']);await page.evaluate(()=>SFUCalendarPrerequisites.refresh({takenCourseSemesters:[{termId:'2026-fall',courseRecords:[{course:'MATH151',grade:'C-',credits:3,status:'Taken'}]}]}));assert.equal(await page.locator('.sfu-native-course-eligibility').innerText(),'✓ Can take');assert.equal(await page.locator('a:has-text("MATH 151")').getAttribute('data-sfu-prerequisite-state'),'met');assert.equal(await page.locator('a:has-text("MATH 150")').getAttribute('data-sfu-prerequisite-state'),null,'unused alternative stays neutral');await page.evaluate(()=>SFUCalendarPrerequisites.refresh({},false));assert.equal(await page.locator('.sfu-native-course-eligibility').count(),0);assert.equal(await page.locator('[data-sfu-prerequisite-state]').count(),0);assert.deepEqual(errors,[]);await page.close();});
+
+test('mySchedule retries transient failures, caches tags without displaying them, and updates reused cells', async () => {
+ const cacheKey = K + 'professor-v9:avery tester';
+ const savedMiss = {savedAt: Date.now(), data: {id: null, legacyId: null, professorName: 'Avery Tester', rating: null, difficulty: null}};
+ const settings = {courseHoverEnabled: false, courseWarningEnabled: false, courseProfessorHighlightEnabled: false};
+ const html = `<!doctype html><div id="flip_area"><div class="course_box">
+  <div class="course_header"><h4 class="course_title">CMPT 225</h4></div>
+  <div id="instructor" title="Instructor">Avery Tester</div>
+ </div></div>`;
+ const {page, errors} = await mockPage(browser, 'term.html', {[cacheKey]: savedMiss, [K + 'settings']: settings}, html, 'https://myschedule.erp.sfu.ca');
+ await page.evaluate(({cacheKey, savedMiss}) => {
+  localStorage.setItem(cacheKey, JSON.stringify(savedMiss));
+  const sendMessage = chrome.runtime.sendMessage;
+  window.rmpAvailable = false;
+  window.ratingRequests = 0;
+  window.queriedTags = false;
+  chrome.runtime.sendMessage = (message, callback) => {
+   if (!['SFU_PUBLIC_GET', 'SFU_RMP_GRAPHQL'].includes(message.type)) return sendMessage(message, callback);
+   ratingRequests += 1;
+   let response = {status: 503, responseText: '{}'};
+   if (rmpAvailable && message.type === 'SFU_RMP_GRAPHQL' && message.operation === 'BatchNewSearchTeachersQuery') {
+    const { variables } = message;
+    const { query } = JSON.parse(SFUApiOperations.graphqlOperation(message.operation, variables).body);
+    queriedTags = /teacherRatingTags\s*\{\s*tagName\s+tagCount\s*\}/.test(query);
+    const [firstName, lastName] = variables.text0.split(' ');
+    const legacyId = firstName === 'Avery' ? 101 : 102;
+    const teacherRatingTags = legacyId === 101 ? [
+     {tagName: 'Group projects', tagCount: 1},
+     null,
+     {tagName: 'Clear grading', tagCount: 13},
+     {tagName: 'Helpful feedback', tagCount: 21},
+     {tagName: 'Accessible', tagCount: 6}
+    ] : [];
+    const node = {id: `test-${legacyId}`, legacyId, firstName, lastName, avgRating: 4.5, avgDifficulty: 2.5, numRatings: 23, teacherRatingTags};
+    response = {status: 200, responseText: JSON.stringify({data: {newSearch: {teacher0: {edges: [{node}]}}}})};
+    if (legacyId === 101) {
+     return new Promise(resolve => { window.releaseRmp = () => { callback?.(response); resolve(response); }; });
+    }
+   }
+   callback?.(response);
+   return Promise.resolve(response);
+  };
+ }, {cacheKey, savedMiss});
+ await page.addStyleTag({path: path.join(ROOT, 'ui/skeleton.css')});
+ await page.addStyleTag({path: path.join(ROOT, 'course-insights.css')});
+ await modules(page, ['modules/course-data.js', 'modules/course-insights.js', 'content.js']);
+ const badge = page.locator('#instructor .sfu-rmp-rating-badge');
+ await page.locator('#instructor .sfu-rmp-rating-badge.missing').waitFor({timeout: 7000});
+ assert.ok(await page.evaluate(() => ratingRequests > 0), 'an old missing result must allow a new lookup');
+ assert.deepEqual(await page.evaluate(key => __store[key], cacheKey), savedMiss, 'failed lookups must not replace the saved result');
+
+ await page.evaluate(() => {
+  rmpAvailable = true;
+  const results = document.getElementById('flip_area');
+  results.innerHTML = `<div class="course_box"><h4 class="course_title">CMPT 225</h4>
+   <div id="instructor" title="Instructor">Avery Tester</div></div>`;
+ });
+ const skeleton = page.locator('#instructor .sfu-rmp-rating-badge[data-sfu-rmp-skeleton]');
+ await skeleton.waitFor();
+ const loadingBox = await skeleton.boundingBox();
+ assert.equal(await page.locator('#instructor .sfu-rmp-top-tags .sfu-rmp-skeleton-shape').count(), 0);
+ assert.equal(await skeleton.getAttribute('aria-busy'), 'true');
+ const shimmer = () => skeleton.evaluate(element => getComputedStyle(element, '::after').animationName);
+ assert.equal(await shimmer(), 'sfu-rmp-shimmer');
+ await page.emulateMedia({reducedMotion: 'reduce'});
+ assert.equal(await shimmer(), 'none');
+ const skeletonFill = () => skeleton.evaluate(element => getComputedStyle(element, '::after').backgroundColor);
+ const lightFill = await skeletonFill();
+ await page.evaluate(() => { document.documentElement.dataset.sfuHelperDarkReader = 'on'; });
+ assert.notEqual(await skeletonFill(), lightFill);
+ await page.waitForFunction(() => typeof releaseRmp === 'function');
+ await page.evaluate(() => releaseRmp());
+ await page.waitForFunction(() => document.querySelector('#instructor .sfu-rmp-rating-badge')?.textContent === '★4.5 D2.5');
+ assert.match(await badge.getAttribute('href'), /\/professor\/101$/);
+ assert.equal(await badge.getAttribute('aria-busy'), null);
+ assert.equal((await badge.boundingBox()).width, loadingBox.width);
+ const tags = page.locator('#instructor .sfu-rmp-top-tag');
+ assert.equal(await tags.count(), 0);
+ assert.equal(await page.evaluate(() => queriedTags), true);
+ assert.deepEqual(await page.evaluate(key => __store[key]?.data.topTags.map(tag => tag.tagCount), cacheKey), [21, 13, 6]);
+
+ const originalRequests = await page.evaluate(() => {
+  window.skeletonAppeared = false;
+  new MutationObserver(records => {
+   if (records.some(record => record.attributeName === 'data-sfu-rmp-skeleton')) skeletonAppeared = true;
+  }).observe(document.querySelector('#flip_area'), {attributes: true, subtree: true});
+  document.querySelector('#instructor').outerHTML = '<div id="instructor" title="Instructor">Avery Tester</div>';
+  return ratingRequests;
+ });
+ await page.locator('#instructor .sfu-rmp-rating-badge[href$="/101"]').waitFor();
+ assert.equal(await page.evaluate(() => ratingRequests), originalRequests);
+ assert.equal(await page.evaluate(() => skeletonAppeared), false);
+
+ await page.locator('#instructor').evaluate(cell => { cell.textContent = 'Morgan Example'; });
+ await page.waitForFunction(() => document.querySelector('#instructor .sfu-rmp-rating-badge')?.pathname === '/professor/102');
+ assert.equal(await page.locator('#instructor .sfu-rmp-score-pill').count(), 1);
+ assert.equal(await tags.count(), 0);
+ assert.deepEqual(errors, []);
+ await page.close();
+});
+
+test('Confirmed RMP misses are reused from local and shared storage until six hours after lookup', async () => {
+ const name = 'Absent Instructor';
+ const cacheKey = K + 'professor-v9:absent instructor';
+ const settings = {courseHoverEnabled: false, courseWarningEnabled: false, courseProfessorHighlightEnabled: false};
+ const html = `<!doctype html><div id="flip_area"><div class="course_box">
+  <h4 class="course_title">CMPT 225</h4><div id="instructor" title="Instructor">${name}</div>
+ </div></div>`;
+ const {page, errors} = await mockPage(browser, 'term.html', {[K + 'settings']: settings}, html, 'https://myschedule.erp.sfu.ca');
+ await page.evaluate(() => {
+  const sendMessage = chrome.runtime.sendMessage;
+  window.searchRequests = 0;
+  chrome.runtime.sendMessage = (message, callback) => {
+   if (!['SFU_PUBLIC_GET', 'SFU_RMP_GRAPHQL'].includes(message.type)) return sendMessage(message, callback);
+   let response = {status: 200, responseText: '<html><body></body></html>'};
+   if (message.type === 'SFU_RMP_GRAPHQL') {
+    const data = message.operation === 'BatchNewSearchTeachersQuery'
+     ? {newSearch: {teacher0: {edges: []}}}
+     : {autocomplete: {teachers: {edges: []}}};
+    searchRequests += 1;
+    response = {status: 200, responseText: JSON.stringify({data})};
+   }
+   callback?.(response);
+   return Promise.resolve(response);
+  };
+ });
+ await modules(page, ['modules/course-data.js', 'modules/course-insights.js', 'content.js']);
+ const missing = page.locator('#instructor .sfu-rmp-rating-badge.missing');
+ await missing.waitFor();
+ const saved = await page.evaluate(key => __store[key], cacheKey);
+ assert.deepEqual(saved.data, {confirmedMissing: true});
+ const originalRequests = await page.evaluate(() => searchRequests);
+ const reopen = async () => {
+  await page.locator('#instructor').evaluate((cell, instructor) => {
+   const replacement = document.createElement('div');
+   replacement.id = cell.id;
+   replacement.title = cell.title;
+   replacement.textContent = instructor;
+   cell.replaceWith(replacement);
+  }, name);
+  await missing.waitFor();
+ };
+ await reopen();
+ await page.evaluate(key => localStorage.removeItem(key), cacheKey);
+ await page.clock.setFixedTime(saved.savedAt + 5 * 60 * 60 * 1000);
+ await reopen();
+ assert.equal(await page.evaluate(() => searchRequests), originalRequests);
+ await page.clock.setFixedTime(saved.savedAt + 6 * 60 * 60 * 1000 + 1);
+ await reopen();
+ assert.ok(await page.evaluate(() => searchRequests) > originalRequests);
+ assert.ok(await page.evaluate(key => __store[key].savedAt, cacheKey) > saved.savedAt);
+ assert.deepEqual(errors, []);
+ await page.close();
+});
+
+test('An unresponsive RMP lookup clears the skeleton and keeps the search link', async t => {
+ const settings = {courseHoverEnabled: false, courseWarningEnabled: false, courseProfessorHighlightEnabled: false};
+ const html = `<!doctype html><div id="flip_area"><div class="course_box">
+  <h4 class="course_title">CMPT 225</h4><div id="instructor" title="Instructor">Slow Instructor</div>
+ </div></div>`;
+ const {page, errors} = await mockPage(browser, 'term.html', {[K + 'settings']: settings}, html, 'https://myschedule.erp.sfu.ca');
+ t.after(() => page.close());
+ await page.clock.install();
+ await page.evaluate(() => {
+  const sendMessage = chrome.runtime.sendMessage;
+  chrome.runtime.sendMessage = (message, callback) => ['SFU_PUBLIC_GET', 'SFU_RMP_GRAPHQL'].includes(message.type)
+   ? new Promise(() => {})
+   : sendMessage(message, callback);
+ });
+ await modules(page, ['modules/course-data.js', 'modules/course-insights.js', 'content.js']);
+ const badge = page.locator('#instructor .sfu-rmp-rating-badge');
+ await page.locator('#instructor .sfu-rmp-rating-badge[data-sfu-rmp-skeleton]').waitFor();
+ await page.clock.fastForward(35001);
+ await page.locator('#instructor .sfu-rmp-rating-badge.missing').waitFor();
+ assert.match(await badge.getAttribute('href'), /\/search\/professors\//);
+ assert.equal(await badge.getAttribute('aria-busy'), null);
+ assert.equal(await badge.getAttribute('data-sfu-rmp-skeleton'), null);
+ assert.equal(await page.evaluate(key => __store[key], K + 'professor-v9:slow instructor'), undefined);
+ assert.deepEqual(errors, []);
+});
+
+test('Course R shows tags for assigned instructors inside and outside the historical ranking', async t => {
+ const cached = data => ({savedAt: Date.now(), data});
+ const instructor = {name: 'Avery Tester', profileUrl: 'https://www.ratemyprofessors.com/professor/98765', score: 90, rating: 4.8, difficulty: 2, count: 20, offerings: 5, dataLabel: 'overall',
+  topTags: [{tagName: 'Clear grading', tagCount: 12}]};
+ const seed = {
+  [K + 'course-professor-rankings-v19-instructor-forecast:CMPT379:overall']: cached({
+   professors: [instructor], fullData: true, rankingScope: 'overall'
+  }),
+  [K + 'professor-v9:avery tester']: cached({...instructor, id: 'a', professorName: instructor.name, numRatings: 20}),
+  [K + 'professor-v9:morgan example']: cached({id: 'b', professorName: 'Morgan Example', rating: 4, difficulty: 3,
+   numRatings: 10, topTags: [{tagName: 'Helpful feedback', tagCount: 8}]})
+ };
+ const html = `<!doctype html><div id="flip_area"><div class="course_box"><h4 class="course_title">CMPT 379</h4>
+  <div title="Instructor">Avery Tester; Morgan Example</div></div></div>`;
+ const {page, errors} = await mockPage(browser, 'term.html', seed, html, 'https://myschedule.erp.sfu.ca');
+ t.after(() => page.close());
+ await page.evaluate(key => {
+  const get = chrome.storage.local.get;
+  const pending = Promise.withResolvers();
+  const send = chrome.runtime.sendMessage;
+  chrome.runtime.sendMessage = (message, callback) => {
+   if (message.url !== 'https://www.ratemyprofessors.com/professor/98765') return send(message, callback);
+   const meters = ['awful','ok','good','great','awesome'].map((key, i) =>
+    `<meter id="rating-${key}" value="${[0, 1, 2, 3, 14][i]}"></meter>`);
+   const result = {status: 200, responseText: meters.join('')};
+   callback?.(result);
+   return Promise.resolve(result);
+  };
+  window.releaseProfile = pending.resolve;
+  chrome.storage.local.get = (keys, callback) => keys === key
+   ? pending.promise.then(() => get(keys, callback))
+   : get(keys, callback);
+ }, K + 'professor-v9:morgan example');
+ await page.addStyleTag({path: path.join(ROOT, 'ui/skeleton.css')});
+ await page.addStyleTag({path: path.join(ROOT, 'course-insights.css')});
+ await modules(page, ['modules/course-data.js', 'modules/course-insights.js', 'modules/prerequisites.js', 'content.js']);
+ await page.locator('.sfu-course-r-pill').click();
+ const current = page.locator('[data-course-card-section="current"] .sfu-course-hover-prof-row');
+ const loading = page.locator('[data-course-card-section="current"] [data-sfu-rmp-skeleton]');
+ await loading.waitFor({timeout: 5000});
+ assert.equal(await loading.locator('.sfu-course-hover-prof-name').textContent(), 'Morgan Example');
+ assert.equal(await loading.locator('.sfu-rmp-skeleton-shape').count(), 6);
+ assert.equal(await current.first().locator('.sfu-rmp-top-tag').textContent(), 'Clear grading');
+ const instructorCard = current.first();
+ assert.equal(await instructorCard.getAttribute('href'), instructor.profileUrl);
+ assert.equal(await instructorCard.getByText('Overall RMP', {exact: true}).count(), 1);
+ const metrics = instructorCard.locator('.sfu-current-instructor-metric');
+ assert.deepEqual(await metrics.evaluateAll(items => items.map(item =>
+  [...item.children].map(child => child.textContent))), [
+  ['Rating', '4.8/5'], ['Difficulty', '2.0/5'], ['Reviews', '20'], ['Times taught', '5'],
+ ]);
+ await page.setViewportSize({width: 320, height: 900});
+ assert.equal(await metrics.first().evaluate(node =>
+  getComputedStyle(node.parentElement).gridTemplateColumns.split(' ').length), 2);
+ await page.setViewportSize({width: 1366, height: 900});
+ const breakdown = page.locator('.sfu-instructor-ratings').first();
+ assert.ok(await instructorCard.evaluate(node =>
+  !node.classList.contains('current-instructor') &&
+  node.parentElement.querySelector('.sfu-instructor-ratings') &&
+  getComputedStyle(node).borderTopWidth === '0px'));
+ const chart = breakdown.getByRole('list', {name: 'Overall Rate My Professors ratings'});
+ await chart.waitFor({timeout: 4000});
+ assert.equal(await breakdown.locator('summary').count(), 0);
+ assert.deepEqual(await chart.locator('.sfu-cd-grade-label').allTextContents(), ['1','2','3','4','5']);
+ assert.deepEqual(await chart.locator('.sfu-cd-grade-percent').allTextContents(), ['0','1','2','3','14']);
+ assert.match(await breakdown.innerText(), /20 ratings/);
+ const bars = await chart.locator('.sfu-cd-grade-track > span').evaluateAll(nodes =>
+  nodes.map(node => ({bottom: node.getBoundingClientRect().bottom, height: node.offsetHeight})));
+ assert.ok(bars.every(bar => bar.bottom === bars[0].bottom));
+ assert.ok(bars[4].height > bars[3].height && bars[3].height > bars[0].height);
+ await page.evaluate(() => releaseProfile());
+ await current.nth(1).locator('.sfu-rmp-top-tag').waitFor({timeout: 5000});
+ assert.equal(await loading.count(), 0);
+ assert.deepEqual(await current.locator('.sfu-rmp-top-tag').allTextContents(), ['Clear grading', 'Helpful feedback']);
+ assert.equal(await current.locator('.sfu-course-hover-rank-badge').count(), 0);
+ assert.equal(await page.getByText('Who might teach this section?', {exact: true}).count(), 0);
+ assert.equal(await page.locator('.sfu-course-hover-sections .sfu-course-hover-prof-row').count(), 1);
+ assert.deepEqual(errors, []);
+});
+
+test('Course R places chances by the rankings, expands a single list, and links prerequisites inline', async () => {
+ const prerequisite = '(MACM 201 or CMPT 210), (CMPT 295 or ENSC 254) and CMPT 225, all with a minimum grade of C-.';
+ const calendarUrl = 'https://www.sfu.ca/students/calendar/2027/spring/courses/cmpt/379.html';
+ const professors = [90, 80, 70, 55, 50, null, null, null, null, null].map((score, index) => ({
+  name: `Test Professor ${index + 1}`, score, rating: score === null ? null : 4,
+  difficulty: score === null ? null : 3, count: score === null ? 0 : 12,
+  offerings: 2, dataLabel: 'Overall RMP', terms: ['Spring 2020', 'Fall 2021', 'Spring 2090'],
+  topTags: index === 0 ? [{tagName: 'Clear grading', tagCount: 12}] : [],
+ }));
+ const cached = data => ({savedAt: Date.now(), data});
+ const ranking = {professors, fullData: true, rankingScope: 'overall', source: 'test',
+  instructorHistory: [{name: 'CourSys History Teacher', terms: ['Spring 2024', 'Spring 2025', 'Spring 2026']}],
+ };
+ const seed = {
+  [K + 'course-professor-rankings-v19-instructor-forecast:CMPT379:overall']: cached(ranking),
+  [K + 'course-professor-rankings-v19-instructor-forecast:CMPT379:course']: cached({
+   ...ranking, rankingScope: 'course', professors: professors.slice(5),
+  }),
+ };
+ const html = '<!doctype html><div class="active-term-label">Spring 2027</div><div class="course_box"><h4 class="course_title">CMPT 379</h4></div>';
+ const {page, errors} = await mockPage(browser, 'term.html', seed, html, 'https://myschedule.erp.sfu.ca');
+ await page.evaluate(({calendarUrl, prerequisite}) => {
+  const getStorage = chrome.storage.local.get;
+  const pendingReads = [];
+  let heldScope = 'overall';
+  window.holdRanking = scope => { heldScope = scope; };
+  window.releaseRanking = () => {
+   heldScope = null;
+   pendingReads.splice(0).forEach(release => release());
+  };
+  chrome.storage.local.get = (key, callback) => {
+   if (typeof key !== 'string' || !key.includes('course-professor-rankings') || !key.endsWith(':' + heldScope)) return getStorage(key, callback);
+   return new Promise(resolve => pendingReads.push(() => resolve(getStorage(key, callback))));
+  };
+  const sendMessage = chrome.runtime.sendMessage;
+  chrome.runtime.sendMessage = (message, callback) => {
+   let response;
+   if (message.url === calendarUrl) {
+    response = {status: 200, responseText: `<main><h1>CMPT 379</h1><p>Prerequisite: ${prerequisite}</p></main>`};
+   } else if (message.url?.includes('/data/1409.json')) {
+    response = {status: 200, responseText: JSON.stringify({
+     name: 'CMPT 379', labels: ['Median Grade', 'Fail Rate', 'F', 'B', 'A+'], xlabels: [2, 3, 4],
+     data: [['B', 10, 2, 12, 6]]
+    })};
+   } else if (message.url?.includes('digger%5Bcourse_id%5D=1409')) {
+    response = {status: 200, responseText: '<p>CMPT 379 Difficulty 3 / 5</p>'};
+   } else {
+    return sendMessage(message, callback);
+   }
+   callback?.(response);
+   return Promise.resolve(response);
+  };
+ }, {calendarUrl, prerequisite});
+ await page.addStyleTag({path: path.join(ROOT, 'ui/skeleton.css')});
+ await page.addStyleTag({path: path.join(ROOT, 'course-insights.css')});
+ await modules(page, ['data/coursediggers-map.js', 'modules/course-data.js', 'modules/course-insights.js', 'modules/prerequisites.js', 'content.js']);
+ await page.locator('.sfu-course-r-pill').click();
+
+ const card = page.getByRole('dialog', {name: 'Course professor ranking'});
+ const rankingSkeleton = card.locator('.sfu-rmp-ranking-skeleton[data-sfu-rmp-skeleton]');
+ await rankingSkeleton.waitFor();
+ assert.equal(await rankingSkeleton.locator('.sfu-course-hover-prof-row').count(), 3);
+ await page.evaluate(() => releaseRanking());
+ const sections = card.locator('.sfu-course-hover-sections');
+ const top = sections.locator('.sfu-course-hover-section').filter({hasText: 'Good-prof chance'});
+ const bottom = sections.locator('.sfu-course-hover-section').filter({has: page.getByText('Bottom 5', {exact: true})});
+ const group = card.getByRole('group', {name: 'Rank professors by'});
+ await bottom.waitFor();
+ const instructorSection = card.locator('[data-course-card-section="current"]');
+ await instructorSection.getByText('Who might teach this section?', {exact: true}).waitFor();
+ await instructorSection.getByText('CourSys History Teacher', {exact: true}).waitFor();
+ assert.match(await instructorSection.innerText(), /3 of 3 recorded Spring terms/);
+ assert.doesNotMatch(await instructorSection.innerText(), /%/);
+ assert.equal(await card.locator('[data-course-card-section="forecast"]').count(), 0);
+ assert.equal(await rankingSkeleton.count(), 0);
+ assert.equal(await top.locator('.sfu-rmp-top-tag').count(), 0);
+ assert.equal(await group.getByRole('button', {name: 'Overall', pressed: true}).count(), 1);
+ assert.ok(await sections.evaluate(element => element.previousElementSibling.classList.contains('sfu-course-hover-toolbar')));
+ assert.equal(await card.locator('.sfu-course-card-body > :visible').first().getAttribute('data-course-card-section'), 'prerequisites');
+ assert.match(await top.innerText(), /Top 5\s+Good-prof chance\s+40%\s+4\/10 past offerings/i);
+ assert.match(await bottom.innerText(), /Bottom 5\s+Bad-risk chance\s+40%\s+4\/10 past offerings/i);
+ assert.match(await bottom.locator('.sfu-course-hover-chance-item').getAttribute('title'), /60 or lower.*known score/);
+ assert.equal(await bottom.locator('.sfu-course-hover-score').first().textContent(), '?');
+
+ const link = card.locator('.sfu-prerequisite-sentence a');
+ await link.waitFor();
+ assert.equal(await link.getAttribute('href'), calendarUrl);
+ assert.equal((await link.textContent()).replace(/\u00a0/g, ' '), `${prerequisite} ↗`);
+ assert.equal(await link.locator('[data-state]').count() > 1, true);
+ await link.hover();
+ assert.equal(await link.evaluate(element => getComputedStyle(element).textDecorationLine), 'none');
+ await card.getByText('Difficulty', {exact: true}).waitFor();
+ const history = card.locator('.sfu-course-full-history');
+ const spring = card.locator('[data-sfu-course-season="spring"]');
+ assert.equal(await card.locator('a.sfu-course-last-offered').getAttribute('href'), 'https://coursys.sfu.ca/browse/#!semester=1217&subject=CMPT&number=379');
+ assert.match(await card.locator('a.sfu-course-next-offered').getAttribute('href'), /semester=1901&subject=CMPT&number=379/);
+ await spring.click({timeout: 3000});
+ assert.deepEqual(await history.locator('.sfu-course-full-history-row:visible a').allTextContents(), ['Spring 2090', 'Spring 2020']);
+ await spring.click();
+ assert.equal(await history.evaluate(node => node.open), false);
+ await page.addStyleTag({content: 'ul li:first-child {margin-top:12px;padding-left:15px} ul li::before {content:"•"}'});
+ const distribution = card.getByRole('list', {name: 'Grade distribution'});
+ assert.deepEqual(await distribution.getByRole('listitem').allTextContents()
+  .then(rows => rows.map(row => row.replace(/\s+/g, ' ').trim())), ['F 10%', 'B 60%', 'A+ 30%']);
+ assert.equal(await card.getByText('20 recorded grades').count(), 1);
+ await page.setViewportSize({width: 390, height: 900});
+ await page.waitForFunction(() => {
+  const list = document.querySelector('.sfu-cd-distribution ul');
+  const [low, high, mid] = [...list.querySelectorAll('.sfu-cd-grade-track > span')]
+   .map(bar => bar.getBoundingClientRect());
+  const chart = list.getBoundingClientRect();
+  return low.left < high.left && high.left < mid.left
+   && low.height < mid.height && mid.height < high.height
+   && low.bottom === high.bottom && high.bottom === mid.bottom
+   && chart.left >= 0 && chart.right <= innerWidth;
+ }, null, {timeout: 5000});
+ await page.setViewportSize({width: 1366, height: 900});
+ assert.equal(await card.getByText('Community-reported course difficulty, workload and outcomes.').count(), 0);
+
+ await page.evaluate(key => chrome.storage.local.set({[key]: {courseRankHideUnrated: true}}), K + 'settings');
+ await bottom.waitFor({state: 'detached'});
+ const fullWidth = await sections.evaluate(element => element.firstElementChild.getBoundingClientRect().width === element.getBoundingClientRect().width);
+ assert.equal(fullWidth, true);
+ assert.equal(await top.locator('.sfu-course-hover-prof-row').count(), 5);
+ await card.getByRole('button', {name: 'Show list'}).click();
+ assert.equal(await card.locator('.sfu-course-hover-history-list .sfu-course-hover-prof-row').count(), 10);
+
+ await page.evaluate(() => holdRanking('course'));
+ const header = await card.locator('.sfu-course-hover-header').elementHandle();
+ const toolbar = await group.elementHandle();
+ const gradeChart = await distribution.elementHandle();
+ await group.getByRole('button', {name: 'This course'}).click();
+ const scopeSkeleton = card.locator('.sfu-rmp-scope-skeleton[data-sfu-rmp-skeleton]');
+ await scopeSkeleton.waitFor();
+ assert.equal(await group.getByRole('button', {name: 'This course', pressed: true}).count(), 1);
+ assert.ok(await page.evaluate(nodes => nodes.every(node => node.isConnected), [header, toolbar, gradeChart]));
+ await page.evaluate(() => releaseRanking());
+ await card.getByText('No professors with a score to rank.').waitFor();
+ assert.equal(await scopeSkeleton.count(), 0);
+ assert.ok(await page.evaluate(nodes => nodes.every(node => node.isConnected), [header, toolbar, gradeChart]));
+ assert.equal(await group.getByRole('button', {name: 'This course'}).evaluate(node => node === document.activeElement), true);
+
+ const pencil = card.getByRole('button', {name: 'Customize course card'});
+ const editor = card.getByRole('region', {name: 'Customize course card'});
+ const courseDiggers = card.locator('[data-course-card-section="coursediggers"]');
+ const sectionOrder = () => card.locator('.sfu-course-card-body > div').evaluateAll(nodes => nodes.map(node => node.dataset.courseCardSection));
+ const gapsBetween = locator => locator.evaluateAll(nodes => {
+  const boxes = nodes.map(node => node.getBoundingClientRect());
+  return boxes.slice(1).map((box, index) => box.top - boxes[index].bottom);
+ });
+ const visibleSections = card.locator('.sfu-course-card-body > :visible');
+ assert.ok((await gapsBetween(visibleSections)).every(gap => gap === 10));
+ await pencil.click();
+ assert.deepEqual(await gapsBetween(editor.locator('ol > li')), [4, 4, 4, 4, 4]);
+ const dragged = editor.locator('[data-layout-section="coursediggers"]');
+ const first = editor.locator('[data-layout-section="prerequisites"]');
+ const handle = await dragged.locator('.sfu-course-layout-handle').boundingBox();
+ const from = await dragged.boundingBox();
+ const to = await first.boundingBox();
+ const pointerX = handle.x + 12;
+ const startY = from.y + from.height / 2;
+ const endY = to.y + 5;
+ await page.mouse.move(pointerX, startY);
+ await page.mouse.down();
+ await page.mouse.move(pointerX, endY, {steps: 8});
+ assert.ok(Math.abs((await dragged.boundingBox()).y - (from.y + endY - startY)) < 2, 'the full row follows the pointer before release');
+ assert.equal(await editor.locator('ol > li').first().evaluate(row => row.classList.contains('sfu-course-layout-slot')), true);
+ assert.ok((await first.boundingBox()).y > to.y, 'neighboring rows move before release');
+ await page.mouse.up();
+ assert.equal((await sectionOrder())[0], 'coursediggers');
+ await editor.getByRole('checkbox', {name: 'CourseDiggers'}).uncheck();
+ await courseDiggers.waitFor({state: 'hidden'});
+ assert.ok((await gapsBetween(visibleSections)).every(gap => gap === 10));
+ await editor.getByRole('button', {name: 'Save', exact: true}).click();
+ await editor.waitFor({state: 'detached'});
+ assert.deepEqual(await page.evaluate(key => __store[key].hidden, K + 'course-card-layout'), ['coursediggers']);
+ await card.getByRole('button', {name: 'Close course ranking'}).click();
+ await page.locator('.sfu-course-r-pill').click();
+ await pencil.click();
+ assert.equal((await sectionOrder())[0], 'coursediggers');
+ assert.equal(await editor.getByRole('checkbox', {name: 'CourseDiggers'}).isChecked(), false);
+ await editor.getByRole('button', {name: 'Reset layout'}).click();
+ assert.equal((await sectionOrder())[0], 'prerequisites');
+ await courseDiggers.waitFor();
+ await editor.getByRole('button', {name: 'Cancel'}).click();
+ assert.equal((await sectionOrder())[0], 'coursediggers');
+ await courseDiggers.waitFor({state: 'hidden'});
+ assert.deepEqual(errors, []);
+ await page.close();
+});
+
+test('Settings saves and restores the Hide unrated professors switch', async () => {
+ const {page, errors} = await mockPage(browser, 'settings.html');
+ const group = page.getByRole('group', {name: 'Hide unrated professors'});
+ const on = group.getByRole('button', {name: 'On', exact: true});
+ const off = group.getByRole('button', {name: 'Off', exact: true});
+ await off.waitFor();
+ assert.equal(await off.getAttribute('aria-pressed'), 'true');
+ for (const width of [1366, 390]) {
+  await page.setViewportSize({width, height: 900});
+  assert.ok(await group.evaluate(node => {
+   const control = node.getBoundingClientRect();
+   const card = node.closest('.course-r-card').getBoundingClientRect();
+   return control.left >= card.left && control.right <= card.right && card.right <= innerWidth;
+  }));
+ }
+ await on.click();
+ await page.waitForFunction(key => __store[key]?.courseRankHideUnrated === true, K + 'settings');
+ await group.getByRole('button', {name: 'On', exact: true, pressed: true}).waitFor();
+ await off.click();
+ await page.waitForFunction(key => __store[key]?.courseRankHideUnrated === false, K + 'settings');
+ await group.getByRole('button', {name: 'Off', exact: true, pressed: true}).waitFor();
+ assert.deepEqual(errors, []);
+ await page.close();
+});
+
+test('CourSys hides saved courses at the first paint and on native redraws before the main script loads',async()=>{
+ const seed={[K+'settings']:{takenCourses:['CMPT120'],takenCourseSemesters:[{courseRecords:[{course:'CMPT125'}]}]}};
+ const html='<html><body><table id="courses"><thead><tr><th>Semester</th><th>Course</th></tr></thead><tbody></tbody></table><a id="courses_next">Next</a></body></html>';
+ const {page,errors}=await mockPage(browser,'browse/',seed,html,'https://coursys.sfu.ca');
+ await page.evaluate(()=>{
+  const get=chrome.storage.local.get;
+  chrome.storage.local.get=key=>new Promise(resolve=>{
+   window.finishRead=()=>{
+    chrome.storage.local.get=get;
+    return get(key).then(resolve);
+   };
+  });
+  window.drawCourses=codes=>{
+   document.querySelector('#courses tbody').innerHTML=codes.map(code=>'<tr><td>Spring 2027</td><td>'+code+'</td></tr>').join('');
+   return new Promise(resolve=>requestAnimationFrame(()=>resolve(Array.from(document.querySelectorAll('#courses tbody tr'))
+    .filter(row=>getComputedStyle(row).display!=='none'&&getComputedStyle(row).visibility==='visible')
+    .map(row=>row.cells[1].textContent))));
+  };
+ });
+ await page.addStyleTag({content:fs.readFileSync(path.join(ROOT,'sites/coursys-taken-start.css'),'utf8')});
+ await modules(page,['sites/coursys-taken-start.js']);
+ const codes=['CMPT\u00a0120 D100','CMPT 125 D100','CMPT 225 D100'];
+ assert.deepEqual(await page.evaluate(codes=>drawCourses(codes),codes),[]);
+ await page.evaluate(()=>finishRead());
+ assert.deepEqual(await page.evaluate(codes=>drawCourses(codes),codes),['CMPT 225 D100']);
+ assert.deepEqual(await page.evaluate(()=>drawCourses(['CMPT 120 D200'])),[]);
+ await page.evaluate(()=>history.replaceState(null,'','/browse/#!subject=CMPT&number=120'));
+ assert.deepEqual(await page.evaluate(()=>drawCourses(['CMPT 120 D200'])),['CMPT 120 D200']);
+ await page.evaluate(()=>history.replaceState(null,'','/browse/#!subject=CMPT'));
+ await page.evaluate(key=>chrome.storage.local.set({[key]:{...__store[key],takenCoursesHideEnabled:false}}),K+'settings');
+ await page.waitForFunction(()=>!document.querySelector('[data-sfu-coursys-taken-early]'));
+ assert.deepEqual(await page.evaluate(codes=>drawCourses(codes),codes),codes);
+ assert.deepEqual(errors,[]);await page.close();
+});
+
+for (const changed of [false,true]) test(`CourSys loads repeated batches of 100 and ${changed?'updates changed rows':'keeps identical rows'}`,async()=>{
+ const row=(number,section=100)=>['Spring 2027',`<a href="/browse/info/2027sp-cmpt-${number}-d${section}">CMPT ${number} D${section}</a>`,'TBA'];
+ const native=[row(120),row(125),row(130),...Array.from({length:97},(_,i)=>row(200+i))];
+ const next=[native[3],...Array.from({length:98},(_,i)=>row(120,200+i)),row(310)];
+ const following=Array.from({length:100},(_,i)=>row(320+i));
+ const all=[...native,row(125,200),...next.slice(1),...following];
+ if(changed)all[200]=[...all[200].slice(0,2),'Updated instructor'];
+ const markup=native.map(data=>'<tr>'+data.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('');
+ const html=`<html><body>
+  <form id="filterform"><ul><li><label>Crosslisted [?]</label><span class="field"><span class="field">
+   <label for="id_xlist_0"><input type="checkbox" name="xlist" value="yes" id="id_xlist_0"></label>
+  </span></span></li></ul></form>
+  <table id="courses"><thead><tr><th>Semester</th><th>Course</th><th>Instructor</th></tr></thead><tbody>${markup}</tbody></table>
+  <a id="courses_next">Next</a>
+ </body></html>`;
+ const settings={takenCourses:['CMPT120','CMPT125','CMPT130'],displayMode:'off',scorePillsEnabled:false,courSysScoreSortEnabled:false,courseHoverEnabled:false};
+ const {page,errors}=await mockPage(browser,'browse/',{[K+'settings']:settings},html,'https://coursys.sfu.ca');
+ let finishFull;
+ const fullReady=new Promise(resolve=>{finishFull=resolve;});
+ const requests=[];
+ await page.route(url=>url.pathname==='/browse/' && url.searchParams.get('tabledata')==='yes',async route=>{
+  const params=new URL(route.request().url()).searchParams;
+  const length=params.get('length'),start=params.get('start');
+  requests.push([start,length,params.get('subject[]'),params.get('order[0][column]')]);
+  if(length==='-1') await fullReady;
+  await route.fulfill({json:{data:length==='-1'?all:start==='100'?next:following,recordsFiltered:all.length,recordsTotal:all.length}});
+ });
+ try {
+  await page.addStyleTag({content:fs.readFileSync(path.join(ROOT,'sites/coursys-taken-start.css'),'utf8')});
+  await modules(page,['sites/coursys-taken-start.js']);
+  await page.evaluate(({native,recordCount})=>{
+   const settings={iDraw:1,oFeatures:{bServerSide:true},nTBody:document.querySelector('#courses tbody'),aoData:[]};
+   function record(row,data,index){
+    row._DT_RowIndex=index;
+    const anCells=Array.from(row.cells);
+    anCells.forEach((cell,column)=>{cell._DT_CellIndex={row:index,column};});
+    return {nTr:row,anCells,_aData:data};
+   }
+   settings.aoData=Array.from(settings.nTBody.rows,(row,index)=>record(row,native[index],index));
+   const page=()=>0;
+   let rows=[];
+   page.info=()=>({start:0,end:100,length:100,recordsDisplay:recordCount,recordsTotal:recordCount});
+   page.len=()=>100;
+   function drawRows(data){
+    settings.nTBody.innerHTML=data.slice(0,100).map(row=>'<tr>'+row.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('');
+    settings.aoData=Array.from(settings.nTBody.rows,(row,index)=>record(row,data[index],index));
+   }
+   const api={page,settings:()=>[settings],order:()=>[[1,'asc']],clear:()=>{rows=[];},
+    ajax:{params:()=>({draw:1,start:0,length:100,tabledata:'yes',subject:['CMPT'],order:[{column:1,dir:'asc'}]}),json:()=>({draw:1}),url:()=>location.pathname,reload:()=>drawRows(native)},
+    rows:{add:data=>{rows=data;}},draw:()=>drawRows(rows)};
+   function jquery(){return {DataTable:()=>api,on(){}};}
+   jquery.fn={dataTable:{isDataTable:()=>true}};
+   window.jQuery=jquery;
+   window.readCurrentRows=()=>Array.from(document.querySelectorAll('#courses tbody tr')).filter(row=>getComputedStyle(row).display!=='none');
+   window.nativeFilterEvents=[];
+   const form=document.getElementById('filterform');
+   for(const type of ['input','change']) form.addEventListener(type,event=>nativeFilterEvents.push(event.target.id));
+  },{native,recordCount:all.length});
+  await modules(page,['data/coursediggers-map.js','modules/course-data.js','modules/course-insights.js','content.js']);
+  const preview=page.locator('tr[data-sfu-taken-course-preview]');
+  await preview.nth(2).waitFor();
+  assert.deepEqual(await preview.locator('td:nth-child(2)').allTextContents(),['CMPT 310 D100','CMPT 320 D100','CMPT 321 D100']);
+  assert.equal(await page.locator('#courses tbody tr:visible').count(),100);
+  assert.equal(await page.locator('#courses').getAttribute('data-sfu-taken-course-filter-rendered'),null);
+  assert.deepEqual(requests,[['100','100','CMPT','1'],['0','-1','CMPT','1'],['200','100','CMPT','1']]);
+  await page.evaluate(()=>{window.rowsBeforeFull=readCurrentRows();});
+  finishFull();
+  await page.waitForFunction(()=>document.querySelector('#courses').dataset.sfuTakenCourseFilterRendered==='true');
+  assert.equal(await preview.count(),0);
+  assert.equal(await page.locator('#courses tbody tr:visible').count(),100);
+  assert.equal(await page.evaluate(()=>readCurrentRows().every((row,index)=>row===rowsBeforeFull[index])),!changed);
+  assert.equal(await page.getByText('Updated instructor',{exact:true}).count(),changed?1:0);
+  assert.equal(requests.length,3);
+
+  const filter=page.getByRole('checkbox',{name:'Hide taken',exact:true});
+  assert.equal(await filter.isChecked(),true);
+  assert.equal(await filter.evaluate(input=>input.closest('li').previousElementSibling.querySelector('input').id),'id_xlist_0');
+  assert.deepEqual(await filter.evaluate(input=>Array.from(new FormData(input.form).keys())),[]);
+  const help=page.getByRole('button',{name:'About Hide taken'});
+  const instructions=page.locator('#sfu-coursys-hide-taken-help');
+  const importLink=page.getByRole('link',{name:'Import course history',exact:true});
+  await instructions.waitFor({state:'hidden'});
+  await help.press('Enter');
+  await instructions.waitFor({state:'visible'});
+  assert.match(await instructions.innerText(),/completed.*import your course history/i);
+  await importLink.click();
+  assert.deepEqual(await page.evaluate(()=>__messages.find(message=>message.type==='SFU_HELPER_OPEN_EXTENSION_PAGE')),{
+   type:'SFU_HELPER_OPEN_EXTENSION_PAGE',page:'taken-courses.html'
+  });
+  assert.equal(await filter.isChecked(),true);
+  await page.keyboard.press('Escape');
+  await instructions.waitFor({state:'hidden'});
+  const savedCourse=page.locator('#courses tbody tr').filter({hasText:'CMPT 120 D100'});
+  await filter.uncheck();
+  await savedCourse.waitFor({state:'visible'});
+  assert.equal(await page.evaluate(key=>__store[key].takenCoursesHideEnabled,K+'settings'),false);
+  assert.deepEqual(await page.evaluate(()=>nativeFilterEvents),[]);
+  await page.evaluate(key=>chrome.storage.local.set({[key]:{...__store[key],takenCoursesHideEnabled:true}}),K+'settings');
+  await savedCourse.waitFor({state:'hidden'});
+  assert.equal(await filter.isChecked(),true);
+  assert.deepEqual(errors,[]);
+ } finally {finishFull();await page.close();}
+});
+
+test('Full content script: CourSys subject search, pin persistence, filtering and disable cleanup',async()=>{
+ const seed={[K+'settings']:{helperEnabled:true,displayMode:'off',scorePillsEnabled:false,courSysScoreSortEnabled:false,courseHoverEnabled:false,courseProfessorHighlightEnabled:false,takenCoursesHideEnabled:true,takenCourses:['CMPT201'],takenCourseSemesters:[{termId:'2026-fall',courseRecords:[{course:'MBB222',grade:'A',credits:3,status:'Taken'}]}]}};
+ const html='<html><head><style>#filterform ul {display:flex} #filterform label {display:block} #id_semester {font:inherit;height:2.25em;margin-top:.5em;border:1px solid #ddd;border-radius:4px}</style></head><body><form id="filterform"><ul><li><label for="id_semester">Semester</label><span class="field"><select id="id_semester"><option>all</option></select></span></li><li><label for="id_subject">Subject</label><span class="field"><select id="id_subject" name="subject"><option value="">All subjects</option><option value="MBB">Molecular Biology and Biochemistry</option><option value="CMPT">Computing Science</option><option value="MATH">Mathematics</option></select></span></li></ul></form><table id="courses"><thead><tr><th>Course</th><th>Instructor</th></tr></thead><tbody><tr><td>CMPT 201</td><td>TBA</td></tr><tr><td>MBB 222</td><td>TBA</td></tr></tbody></table></body></html>';
+ const {page,errors}=await mockPage(browser,'browse/',seed,html,'https://coursys.sfu.ca');await modules(page,['data/coursediggers-map.js','modules/course-data.js','modules/course-insights.js','content.js']);
+ await page.waitForSelector('.sfu-coursys-subject-search-input');assert.equal(await page.locator('#id_subject').inputValue(),'');
+ const input=page.locator('.sfu-coursys-subject-search-input');await input.fill('MATH');await page.getByRole('button',{name:'Pin MATH',exact:true}).click();await page.waitForFunction(()=>__store['course-rmp-helper-v2:subject-preferences']?.pinnedSubjects.includes('MATH'));assert.equal(await page.locator('#id_subject').inputValue(),'','pinning does not filter');
+ const list = page.getByRole('listbox', {name: 'CourSys subjects'});
+ for (const query of ['смпт', 'сьзе', 'смп', 'сьз', 'cmp', 'computing', 'informatique', 'informática', '计算机', '電腦', 'ਕੰਪਿਊਟਰ', 'علوم الحاسوب', 'कंप्यूटर', 'agham pangkompyuter', 'informatica']) {
+  await input.fill(query);
+  await list.getByRole('option', {name: /^CMPT/}).waitFor();
+  assert.equal(await list.locator('[aria-selected="true"]').getAttribute('data-value'), 'CMPT');
+ }
+ await input.press('Enter');
+ assert.equal(await page.locator('#id_subject').inputValue(), 'CMPT');
+ const browse = page.getByRole('button', {name: 'Browse all subjects'});
+ assert.ok(await browse.evaluate(button => {
+  const field = button.parentElement;
+  const input = field.querySelector('input');
+  const semester = document.getElementById('id_semester');
+  return Math.abs(field.offsetHeight - semester.offsetHeight) <= 1 &&
+   Math.abs(field.getBoundingClientRect().top - semester.getBoundingClientRect().top) <= 1 &&
+   getComputedStyle(field).borderRadius === getComputedStyle(semester).borderRadius &&
+   getComputedStyle(button).borderLeftWidth === '0px' && getComputedStyle(input).borderRightWidth === '0px' &&
+   button.getBoundingClientRect().left >= input.getBoundingClientRect().right - 1;
+ }));
+ await browse.press('Enter');
+ assert.equal(await browse.getAttribute('aria-expanded'), 'true');
+ assert.equal(await list.getByRole('option').count(), 4);
+ await input.press('End');
+ await input.press('Enter');
+ assert.equal(await page.locator('#id_subject').inputValue(), 'MATH');
+ await browse.click();
+ await list.getByRole('option', {name: /^CMPT/}).click();
+ assert.equal(await page.locator('#id_subject').inputValue(), 'CMPT');
+ assert.equal(await browse.getAttribute('aria-expanded'), 'false');
+ await input.fill('MBB');await input.press('ArrowDown');await input.press('Enter');assert.equal(await page.locator('#id_subject').inputValue(),'MBB');
+ assert.equal(await page.locator('tr:has-text("CMPT 201")').getAttribute('data-sfu-taken-course-hidden'),'true');
+ await page.evaluate(()=>chrome.storage.local.set({'course-rmp-helper-v2:settings':{...__store['course-rmp-helper-v2:settings'],helperEnabled:false}}));await page.waitForFunction(()=>!document.querySelector('.sfu-coursys-subject-search'));assert.notEqual(await page.locator('#id_subject').evaluate(n=>getComputedStyle(n).display),'none');assert.deepEqual(errors,[]);await page.close();
+});
+test('Desktop settings search and mobile theme switches',async()=>{const {page,errors}=await mockPage(browser,'settings.html');await page.locator('#settings-search').fill('no-such-feature-xyz');await page.waitForFunction(()=>!document.getElementById('search-empty').hidden);await page.locator('#settings-search').fill('');await page.setViewportSize({width:390,height:844});await page.locator('[data-control="theme"] [data-value="dark"]').click();await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');assert.deepEqual(errors,[]);await page.close();});
+test('Program meter stream selection survives remount and history changes update green credits',async()=>{const html=fs.readFileSync(path.join(__dirname,'../fixtures/applied-mathematics-minor.html'),'utf8'),seed={[K+'settings']:{takenCourseSemesters:[{termId:'2026-fall',courseRecords:['MATH151','MATH152','MATH232','MATH251','MATH260','MATH322'].map(course=>({course,credits:3,grade:'A',status:'Taken'}))}]}};const {page,errors}=await mockPage(browser,'program.html',seed,html);await page.evaluate(()=>history.replaceState(null,'','/students/calendar/2026/fall/programs/applied-mathematics/minor.html'));await modules(page,baseModules);await page.evaluate(()=>SFUProgramProgress.mount());assert.equal(await page.locator('.sfu-units-headline strong').innerText(),'18 / 30 units');await page.selectOption('[aria-label="Stream"]','Biomathematics Stream');await page.evaluate(()=>SFUProgramProgress.mount());assert.equal(await page.locator('[aria-label="Stream"]').inputValue(),'Biomathematics Stream');await page.evaluate(()=>chrome.storage.local.set({'course-rmp-helper-v2:settings':{takenCourseSemesters:[]}}));await page.evaluate(()=>SFUProgramProgress.mount());assert.equal(await page.locator('.sfu-units-headline strong').innerText(),'0 / 30 units');await page.evaluate(()=>chrome.storage.local.set({'course-rmp-helper-v2:settings':{helperEnabled:false}}));await page.evaluate(()=>SFUProgramProgress.mount());assert.equal(await page.locator('#sfu-program-progress').count(),0);assert.deepEqual(errors,[]);await page.close();});
