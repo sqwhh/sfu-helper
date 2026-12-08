@@ -1,4 +1,4 @@
-name: Chrome Web Store upload
+name: Build Chrome Web Store release artifact
 
 on:
   push:
@@ -6,51 +6,15 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing release tag to upload as a draft
+        description: Existing release tag to build
         required: true
         type: string
 
 permissions:
   contents: read
 
-concurrency:
-  group: chrome-web-store
-  cancel-in-progress: false
-
 jobs:
-  checks:
-    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+  release:
     uses: ./.github/workflows/extension-checks.yml
     with:
       checkout_ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
-  upload:
-    if: vars.CWS_RELEASE_ENABLED == 'true'
-    needs: checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Package the release tag from main
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
-        shell: bash
-        run: |
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+(\.[0-9]+){0,3}$ ]]
-          commit=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
-          git merge-base --is-ancestor "$commit" refs/remotes/origin/main
-          package_dir=$(mktemp -d)
-          git archive "$commit:extension" | tar -x -C "$package_dir"
-          (cd "$package_dir" && zip -qr "$RUNNER_TEMP/sfu-helper.zip" .)
-      - name: Upload the version to Chrome Web Store
-        env:
-          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
-          CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
-          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
-          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
-          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
-          CWS_SUBMIT_FOR_REVIEW: ${{ github.event_name == 'push' && vars.CWS_SUBMIT_FOR_REVIEW == 'true' && 'true' || 'false' }}
-          SFU_RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
-        run: python3 .github/scripts/upload-chrome-web-store.py "$RUNNER_TEMP/sfu-helper.zip"

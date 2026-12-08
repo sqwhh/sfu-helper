@@ -35,3 +35,27 @@ Install [SFU Helper from the Chrome Web Store](https://chromewebstore.google.com
 ## Update an existing installation
 
 Download and extract the new ZIP. Replace the files in the `extension/` folder Chrome already uses, click **Reload** on the SFU Helper card at `chrome://extensions`, and refresh your SFU tabs. Keep the same installation folder to retain your saved settings and course history.
+
+## Develop and build
+
+Use Node.js 24, npm, and the `zip` and `unzip` commands. Install development dependencies with `npm ci`.
+
+| Command | Result |
+| --- | --- |
+| `npm run build:dev` | Unpacked development extension in `dist/development` with JavaScript source maps |
+| `npm run lint` | JavaScript syntax checks |
+| `npm run typecheck` | Strict checks for the shared TypeScript contracts and typed rating helpers |
+| `npm test` | Offline unit and request-manager tests |
+| `npx playwright install chromium` | Chromium for local browser tests |
+| `npm run test:browser` | Load the extension and run browser tests against local fixtures |
+| `npm run build` | Minified extension in `dist/extension` and `dist/sfu-helper-<version>.zip` |
+
+Load either unpacked directory through Chrome's extension screen. For migration testing, use the same unpacked directory and Chrome profile before and after replacing the files. Use a separate test profile for fixture data.
+
+The manifest is the version source. CI checks the production build and retains its ZIP. A version tag builds the archive through GitHub Actions. Review the CI artifact before manually uploading it to the Chrome Web Store.
+
+## Data and diagnostics
+
+Use **Settings → Advanced / Maintenance → Delete academic data** to remove saved grades, course history, and imported Academic Requirements from this Chrome profile. **Export courses** creates a separate backup file. Debug reports contain structured event names and aggregate counters. Choose **Debug** or **Performance** in Advanced / Maintenance when investigating an issue.
+
+See [architecture and permissions](docs/architecture.md), [refactoring checklist and verification](docs/refactoring.md), [third-party notices](docs/third-party.md), and the [changelog](CHANGELOG.md).
