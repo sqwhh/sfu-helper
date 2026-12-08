@@ -1,19 +1,19 @@
 # Refactoring checklist and verification
 
-Baseline: `4c8d8ce` / 3.18.29. Release candidate: 3.18.30.
+The original baseline was `4c8d8ce` (3.18.29). The current release candidate is 3.18.31.
 
 | Workstream | Verified result | Remaining work |
 | --- | --- | --- |
 | P0.1 Academic storage | Private IndexedDB, verified migration of supported website settings and legacy extension data, scoped content-script views, deletion, and removal of the full course-filter key from the CourSys DOM. Browser test covers website-only migration, reading the resulting GPA, restart, and deletion. | Confirm legacy-extension upgrades and inherited PeopleSoft frames on real installations. Other website origins still require a subsequent visit for cleanup. |
 | P0.2 Diagnostics | Mode controls, structured field filtering before runtime transport and export, legacy-log removal, and retention. | Exercise debug exports interactively across more provider failure modes. |
 | P0.3 Runtime authorization | One worker registry, exact feature/provider paths, fixed GraphQL operations, stricter Crowdmark and DataTables boundaries. | Validate provider redirects and signed image hosts against production traffic. |
-| P1.1 TTL and refresh | Raw API response TTLs, bounded caches, correct GET and POST bypass, rate-limit handling, and stale-write protection. Manual invalidation reaches open feature tabs. | Some derived caches still use their prior extension-local storage. Browser tests do not measure controlled cold/warm HTTP latency. |
+| P1.1 TTL and refresh | Raw API response TTLs, bounded caches, correct GET and POST bypass, rate-limit handling, and stale-write protection. Manual invalidation reaches open feature tabs. | Browser tests do not measure controlled cold/warm HTTP latency. |
 | P1.2 Rating handling | Missing ratings stay missing, RMP uses 1–5, and valid numeric zero stays available for non-star metrics. Tests cover null, empty, malformed, and out-of-range values. | Check more stored ranking formats and provider response variants. |
 | P1.3 Permissions | Removed redundant host entries and documented retained access. | SFU-wide appearance and the shared Crowdmark asset domains still need their existing match scopes. |
-| P1.4 Testing | Offline fixture-based Chromium tests plus request manager, prerequisites, program requirements, diagnostics, and PDF/ZIP unit tests. | Add full synthetic goSFU and Crowdmark UI flows, richer live-shaped fixtures, and persistent-cache restart verification in Chromium. |
-| P2.1 Content modules | Extracted messaging/HTTP, rating, logging, settings and API rules. Removed duplicate goSFU loading and scoped Calendar program modules and CourSys outline history. | The main site controller still owns most rendering and DOM extraction. Site-specific controller entry points and full feature-gated loading remain incomplete. |
+| P1.4 Testing | Offline fixture-based Chromium tests plus request manager, prerequisites, program requirements, diagnostics, and PDF/ZIP unit tests. | Expand the fixture coverage for inherited PeopleSoft views and Crowdmark scans with annotations. |
+| P2.1 Content modules | Extracted messaging/HTTP, rating, logging, settings and API rules. Removed duplicate goSFU loading, scoped Calendar program modules and CourSys outline history, and select site-specific scanning before traversing the page. | The main site controller still owns most rendering and DOM extraction. Site-specific controller entry points and full feature-gated loading remain incomplete. |
 | P2.2 Requests | Cross-caller coalescing, queue, deadlines, priority, bounded retry and provider cooldown for worker API operations. | Existing page-owned DataTables, catalog hydration, appearance fetches and export downloads still have separate request paths. |
-| P2.3 Persistent cache | Bounded public HTTP IndexedDB with expiry, structure checks, and manual invalidation. | Move remaining derived caches where their data and lifetime justify it. |
+| P2.3 Persistent cache | Bounded public HTTP and derived IndexedDB stores with expiry, structure checks, and manual invalidation. Chromium covers the schema upgrade, restart, and rejection of stale and authenticated results. | Measure cold and warm cache latency on representative provider responses. |
 | P2.4 Observation and appearance | Ignore self-generated mutations, disconnect table observation on page hide, reduce watchdog coverage and lazily load Dark Reader. | Measure mutation frequency and enable-time paint behavior across supported sites. |
 | P2.5 Export memory | Add PDF Blobs directly to ZIPs, checksum by stream, use native byte encoding when available, and clean temporary pages on startup. | ZIP still assembles its entries in memory. Measure peak memory and export time for representative annotated scans. |
 | P3.1 TypeScript | Added strict contracts and type checking for rating helpers. | Remaining modules use JavaScript. The contracts do not typecheck all runtime call sites. |
@@ -23,11 +23,13 @@ Baseline: `4c8d8ce` / 3.18.29. Release candidate: 3.18.30.
 ## Verification
 
 - JavaScript syntax and strict type checks passed.
-- Ten offline unit and integration tests passed.
-- Three Chromium tests passed against the extracted release archive. The suites used synthetic records and intercepted external requests.
+- Eleven offline unit and integration tests passed.
+- Seven Chromium tests passed against the extracted archive. They cover popup settings, migration and deletion, IndexedDB upgrade and restart, synthetic goSFU import, and offline Crowdmark export.
 - The ZIP passed `unzip -tq`. The manifest loaded successfully in Chromium. No upload or version tag was created.
 
 ## Performance
+
+The following comparison is from the 3.18.30 release.
 
 Seven measured navigations per build in headless Chromium, after one warm-up navigation. Both builds used the same local CourSys fixture and default preferences. `scripts/benchmark.cjs` records time until the first course control appears, Chrome renderer metrics at that point, and application file sizes.
 
@@ -42,12 +44,24 @@ Seven measured navigations per build in headless Chromium, after one warm-up nav
 
 This is a single-page local benchmark. It includes renderer work beyond the extension and compares the original distributable source with the new minified build. The timings varied between runs. The final run used about 9% more renderer heap at the measurement point, so it does not establish a memory improvement. It does not measure background worker memory, sustained CPU, observer counts, online request latency or hit rate, enabled Dark Mode time, or Crowdmark generation time and peak memory. Cross-caller coalescing, cache expiry, rate limits and invalidation were verified with controlled network responses.
 
+### 3.18.31 follow-up
+
+Seven measured navigations per production build against the same CourSys fixture. This run shows little change in first-control latency. It does not measure cache hits or signed-in traffic.
+
+| Measurement | 3.18.30 | 3.18.31 |
+| --- | ---: | ---: |
+| Median first course control | 80.4 ms | 80.0 ms |
+| Median renderer JavaScript time | 2.9 ms | 3.0 ms |
+| Median renderer task time | 73.6 ms | 72.9 ms |
+| Median renderer JS heap at first control | 4,531.8 KiB | 4,516.8 KiB |
+| Uncompressed extension files | 3,865,678 bytes | 3,870,097 bytes |
+
 ## File inventory
 
 | Area | Modified files |
 | --- | --- |
 | Packaging and entry points | `extension/manifest.json`, `extension/background.js`, `extension/content.js`, `extension/popup.html`, `extension/settings.html`, `extension/taken-courses.html` |
-| Appearance and site integration | `extension/appearance/sfu-dark-boot.js`, `extension/appearance/sfu-dark-reader.js`, `extension/sites/coursys-datatables-bridge.js`, `extension/sites/coursys-taken-start.js` |
+| Appearance and site integration | `extension/appearance/sfu-dark-boot.js`, `extension/appearance/sfu-dark-reader.js`, `extension/sites/coursys-datatables-bridge.js`, `extension/sites/coursys-taken-start.js`, `extension/sites/gosfu-course-history-main.js` |
 | Academic and course features | `extension/modules/academic-requirements.js`, `extension/modules/outline-history.js`, `extension/modules/program-progress.js`, `extension/modules/program-units.js` |
 | Crowdmark | `extension/crowdmark/crowdmark-background.js`, `extension/crowdmark/crowdmark-course-background.js`, `extension/crowdmark/crowdmark-export-core.js`, `extension/crowdmark/crowdmark-pdf.js`, `extension/crowdmark/crowdmark.js` |
 | Extension UI | `extension/ui/popup.js`, `extension/ui/settings.js`, `extension/ui/taken-courses.js` |
@@ -55,8 +69,8 @@ This is a single-page local benchmark. It includes renderer work beyond the exte
 
 | Area | Added files |
 | --- | --- |
-| Runtime libraries | `extension/core/academic-store.js`, `extension/core/api-operations.js`, `extension/core/content-http.js`, `extension/core/diagnostics.js`, `extension/core/public-cache.js`, `extension/core/ratings.js`, `extension/core/request-manager.js`, `extension/core/settings-storage.js` |
-| Build and tests | `.gitignore`, `package.json`, `package-lock.json`, `tsconfig.json`, `src/contracts.ts`, `scripts/build.mjs`, `scripts/benchmark.cjs`, `scripts/check-syntax.mjs`, `tests/core.test.cjs`, `tests/fixtures/coursys.html`, `tests/fixtures/myschedule.html` |
+| Runtime libraries | `extension/core/academic-store.js`, `extension/core/api-operations.js`, `extension/core/content-http.js`, `extension/core/derived-cache.js`, `extension/core/diagnostics.js`, `extension/core/public-cache.js`, `extension/core/ratings.js`, `extension/core/request-manager.js`, `extension/core/settings-storage.js`, `extension/core/site-context.js` |
+| Build and tests | `.gitignore`, `package.json`, `package-lock.json`, `tsconfig.json`, `src/contracts.ts`, `scripts/build.mjs`, `scripts/benchmark.cjs`, `scripts/check-syntax.mjs`, `tests/core.test.cjs`, `tests/fixtures/coursys.html`, `tests/fixtures/myschedule.html`, `tests/fixtures/gosfu-history.html`, `tests/fixtures/crowdmark-assessment.html`, `tests/fixtures/crowdmark-course.html` |
 | Documentation | `CHANGELOG.md`, `docs/architecture.md`, `docs/refactoring.md`, `docs/third-party.md` |
 
 The refactor removed no tracked files. Build outputs are generated under `dist/`.

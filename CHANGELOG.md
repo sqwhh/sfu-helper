@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.18.31
+
+- Add `npm run dev` for building the unpacked extension with JavaScript source maps.
+- Move shared public rating and course-summary caches to bounded IndexedDB storage. Keep authenticated CourSys bridge results in the originating tab.
+- Select the page's site handler before scanning and keep the goSFU MAIN-world bridge on a fixed course-history action.
+- Verify the IndexedDB upgrade, cache persistence, synthetic goSFU import, and Crowdmark downloads in Chromium.
+
 ## 3.18.30
 
 - Move academic records, Academic Requirements, and course-linked caches into private extension IndexedDB. Migrate the old extension and website settings formats and add an academic-data deletion control.
