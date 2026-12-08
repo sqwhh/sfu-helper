@@ -51,3 +51,64 @@ test('Combined share copies a 2400px three-column overview with the parsed weekl
  const m=await page.evaluate(()=>lastOverview);assert.equal(m.courses.length,3);assert.equal(m.schedule.events.length,9);assert.equal(m.schedule.events[0].start,630);assert.equal((await imageInfo(page)).width,2400);
  await page.locator('#sfu-share-notice button:has-text("Preview")').click();await page.waitForSelector('#sfu-share-dialog[open]');assert.equal(await page.locator('#sfu-share-dialog img').evaluate(n=>n.naturalWidth),2400);assert.deepEqual(errors,[]);await page.close();
 });
+
+test('Semester difficulty uses cached course evidence, refreshes on reopen and respects settings',async t=>{
+ const savedAt = Date.now();
+ const cached = data => ({data,savedAt});
+ const seed = {
+  [K+'coursediggers-stats-v2:CMPT354']:cached({fetchedAt:savedAt,stats:{difficulty:4.2,workload:4.6,
+   distribution:{total:100,grades:[{grade:'B',count:80},{grade:'D',count:20}]}}}),
+  [K+'course-professor-rankings-v19-instructor-forecast:CMPT354:course']:cached({
+   rankingScope:'course',fullData:true,professors:[
+    {dataScope:'course',difficulty:4.1,count:12,name:'Example'},
+    {dataScope:'course',difficulty:4.8,count:8,name:'Alex Tester'},
+    {dataScope:'overall',difficulty:1,count:100,name:'Fallback'}
+   ]})
+ };
+ const excluded = html.match(/<div class="course_box".*?(?=<\/div><div class="bottom-buttons)/)[0];
+ const scheduleHtml = html.replace('CMPT 303','CMPT 354').replace('<body>', `<body>
+  <input type="checkbox" id="cnf_toggle_1" aria-label="CMPT 354 Database Systems I" checked>
+  <input type="checkbox" id="cnf_toggle_2" aria-label="CMPT 308 Computability and Complexity">`)
+  .replace('<div class="bottom-buttons', `${excluded.replace('CMPT 303','CMPT 308')}<div class="bottom-buttons`);
+ const {page,errors}=await mockPage(browser,'schedule.html',seed,scheduleHtml,'https://myschedule.erp.sfu.ca');
+ t.after(()=>page.close());
+ await page.addStyleTag({url:'https://myschedule.erp.sfu.ca/share-snapshot.css'});
+ await modules(page,['data/coursediggers-map.js','modules/course-data.js','modules/course-insights.js','modules/prerequisites.js','content.js',
+  'share-snapshot.js','modules/semester-difficulty.js','sites/myschedule-share.js']);
+ await page.locator('.course_box').first().locator('.credits_block').evaluate(node=>{
+  const instructor=document.createElement('span');
+  instructor.title='Instructor';
+  instructor.textContent='Alex Tester';
+  node.after(instructor);
+ });
+ const button=page.locator('.sfu-load-button');
+ await button.click({timeout:3000});
+ const panel=page.locator('#sfu-semester-difficulty');
+ await panel.getByText('4.6/5', {exact:true}).waitFor({timeout:4000});
+ assert.equal(await panel.evaluate(el=>getComputedStyle(el).getPropertyValue('--sfu-course-card-accent').trim()),'#b5121b');
+ await page.evaluate(key=>chrome.storage.local.set({[key]:{theme:'dark'}}),K+'settings');
+ await page.waitForFunction(()=>document.querySelector('#sfu-semester-difficulty')?.dataset.theme==='dark');
+ assert.equal(await panel.evaluate(el=>getComputedStyle(el).getPropertyValue('--sfu-course-card-accent').trim()),'#ff6069');
+ assert.equal(await panel.getByText('20% of 100 grades').count(),1);
+ assert.equal(await panel.getByText('4.1/5 (12 reviews)').count(),1);
+ assert.equal(await panel.getByText('Instructor · Alex Tester').count(),1);
+ assert.equal(await panel.getByText('4.8/5 · 8 course reviews').count(),1);
+ assert.equal(await panel.getByText('CMPT 308').count(),0);
+ assert.equal(await panel.getByText('How the estimate works').count(),0);
+ assert.match(await panel.innerText(),/3 units/);
+ await page.keyboard.press('Escape');
+ await page.locator('.credits_block').first().evaluate(n=>n.textContent='4 Units');
+ await button.click();
+ await panel.getByText('4.6/5', {exact:true}).waitFor({timeout:4000});
+ assert.match(await panel.innerText(),/4 units/);
+ await page.setViewportSize({width:320,height:700});
+ assert.equal(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+ await page.keyboard.press('Escape');
+ await page.locator('#cnf_toggle_1').evaluate(el=>el.checked=false);
+ await button.click();
+ assert.equal(await panel.getByText('Check at least one course in the left sidebar to see an estimate.').count(),1);
+ await page.evaluate(key=>chrome.storage.local.set({[key]:{helperEnabled:false}}),K+'settings');
+ await button.waitFor({state:'detached'});
+ await panel.waitFor({state:'detached'});
+ assert.deepEqual(errors,[]);
+});

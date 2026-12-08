@@ -13,3 +13,109 @@
 #sfu-share-dialog img{display:block;width:100%;height:auto;background:#fff}
 @media(pointer:coarse){.sfu-share-copy,#sfu-share-dialog button,#sfu-share-notice button{min-height:44px}}
 @media print{.sfu-share-copy,.sfu-share-course{display:none!important}}
+
+#sfu-semester-difficulty {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  box-sizing: border-box;
+  width: min(540px, calc(100vw - 24px));
+  max-height: 86vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px;
+  border: 1px solid var(--sfu-course-card-border);
+  border-radius: 22px;
+  box-shadow: var(--sfu-course-card-shadow);
+  background: radial-gradient(circle at 14% 0%, var(--sfu-course-card-accent-soft), transparent 34%),
+    var(--sfu-course-card-bg);
+  color: var(--sfu-course-card-text);
+  font: 12px/1.35 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  text-align: left;
+  white-space: normal;
+  scrollbar-width: thin;
+}
+#sfu-semester-difficulty::backdrop { background: #07142450; }
+#sfu-semester-difficulty :is(header, .load-summary) {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+#sfu-semester-difficulty header { align-items: flex-start; padding: 2px 2px 0; margin-bottom: 8px; }
+#sfu-semester-difficulty :is(h2,h3,p) { margin: 0; font: inherit; color: inherit; }
+#sfu-semester-difficulty .load-term {
+  margin-bottom: 4px;
+  color: var(--sfu-course-card-accent);
+  font-size: 9.5px;
+  font-weight: 950;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+#sfu-semester-difficulty h2 { font-size: 16px; font-weight: 950; letter-spacing: -.04em; }
+#sfu-semester-difficulty header button {
+  flex: 0 0 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--sfu-course-card-border);
+  border-radius: 50%;
+  background: var(--sfu-course-card-soft);
+  color: var(--sfu-course-card-muted);
+  font: 850 17px/1 Inter, sans-serif;
+  cursor: pointer;
+}
+#sfu-semester-difficulty header button:hover {
+  color: var(--sfu-course-card-accent);
+  background: var(--sfu-course-card-accent-soft);
+}
+#sfu-semester-difficulty header button:focus-visible {
+  outline: 3px solid var(--sfu-course-card-focus);
+  outline-offset: 2px;
+}
+#sfu-semester-difficulty .load-overview {
+  padding: 10px;
+  border: 1px solid var(--sfu-course-card-border);
+  border-radius: 17px;
+  background: linear-gradient(135deg, var(--sfu-course-card-accent-soft), transparent 74%),
+    var(--sfu-course-card-strong);
+}
+#sfu-semester-difficulty .load-overview strong { font-size: 16px; font-weight: 900; }
+#sfu-semester-difficulty .load-score {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--sfu-course-card-accent-soft);
+  color: var(--sfu-course-card-accent);
+  font-size: 10px;
+  font-weight: 850;
+  white-space: nowrap;
+}
+#sfu-semester-difficulty p { margin-top: 5px; color: var(--sfu-course-card-muted); }
+#sfu-semester-difficulty .load-note { font-size: 10.5px; }
+#sfu-semester-difficulty h3 { margin: 10px 2px 6px; font-weight: 850; }
+#sfu-semester-difficulty .load-courses { display: grid; gap: 8px; }
+#sfu-semester-difficulty section {
+  min-width: 0;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--sfu-course-card-border);
+  border-radius: 17px;
+  background: var(--sfu-course-card-soft);
+}
+#sfu-semester-difficulty section span { color: var(--sfu-course-card-muted); font-size: 11px; text-align: right; }
+#sfu-semester-difficulty .load-track { background: var(--sfu-course-card-soft-2); margin: 6px 0; }
+#sfu-semester-difficulty .load-track div { background: var(--sfu-course-card-accent); }
+#sfu-semester-difficulty .load-track, #sfu-semester-difficulty .load-track div { height: 4px; border-radius: 4px; }
+#sfu-semester-difficulty .load-metrics {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  margin: 8px 0 0;
+  padding: 7px 8px;
+  border: 1px solid var(--sfu-course-card-border);
+  border-radius: 11px;
+  background: var(--sfu-course-card-strong);
+  font-size: 11px;
+}
+#sfu-semester-difficulty .load-metrics:empty { display: none; }
+#sfu-semester-difficulty .load-metrics dt { color: var(--sfu-course-card-muted); }
+#sfu-semester-difficulty .load-metrics dd { margin: 0; text-align: right; font-weight: 750; font-variant-numeric: tabular-nums; }

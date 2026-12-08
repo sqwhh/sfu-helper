@@ -339,9 +339,12 @@
     function cycle(values){
       const recent=values.slice(-5),gaps=recent.slice(1).map((year,i)=>year-recent[i]);
       if(gaps.length<2)return null;
-      if(gaps.at(-1)===2&&gaps.filter(g=>g===2).length/gaps.length>=.75)return 2;
-      if(gaps.at(-1)===1&&gaps.filter(g=>g===1).length/gaps.length>=.75)return 1;
-      return null;
+      // A repeated recent interval can replace an older schedule.
+      const interval = gaps.at(-1);
+      if (interval < 1 || interval > 4) return null;
+      const repeated = gaps.at(-2) === interval;
+      const consistent = gaps.filter(gap => gap === interval).length / gaps.length >= .75;
+      return repeated || consistent ? interval : null;
     }
     const cadence=cycle(years),latest=past[0] || null;
     const seasons=Object.keys(TERM_ORDER).map(season=>{
@@ -349,30 +352,30 @@
       const start=Math.max(now.year-5,years[0] || now.year),end=now.year-(TERM_ORDER[season]>TERM_ORDER[now.season]?1:0);
       const opportunities=Math.max(1,end-start+1);
       const seasonCycle=cycle(Array.from(new Set(matching.map(t=>t.year))).sort((a,b)=>a-b));
-      const fresh=matching.length&&matching[0].year>=now.year-(seasonCycle===2?3:2);
-      const regular=fresh&&recent.length>=2&&(recent.length/opportunities>=.5||seasonCycle===2);
+      const latest = matching[0];
+      const fresh = latest && (seasonCycle
+        ? latest.sortValue + 3 * seasonCycle > now.sortValue
+        : latest.year >= now.year - 2);
+      const regular = fresh && (seasonCycle || (recent.length >= 2 && recent.length / opportunities >= .5));
       const status=regular?'usual':fresh&&recent.length?'occasional':matching.length?'past':'none';
       return {season,label:TERM_LABELS[season],status,count:matching.length,recentCount:recent.length,opportunities,cycle:seasonCycle,latest:matching[0] || null,scheduled:future.some(t=>t.season===season)};
     });
-    const next=future.at(-1) || null,stale=Boolean(latest&&now.year-latest.year>(cadence || 1));
-    let expected=null;
-    if(!next&&!stale&&cadence){
-      const candidates=seasons.filter(s=>s.status==='usual'&&s.cycle&&s.latest).map(s=>{
-        const interval=s.cycle===2||cadence===2?2:1;
-        let year=s.latest.year+interval;
-        while(year*3+TERM_ORDER[s.season]<=now.sortValue)year+=interval;
-        return {...parseTerm(`${TERM_LABELS[s.season]} ${year}`),interval};
-      }).filter(t=>t.year<=now.year+3).sort((a,b)=>a.sortValue-b.sortValue);
-      expected=candidates[0] || null;
-    }
-    const regular=seasons.filter(s=>(s.status==='usual'||stale&&s.status==='past')&&s.cycle);
+    const next = future.at(-1) || null;
+    // Each season has its own interval. Combining years can hide alternating seasons.
+    const active = seasons.filter(s => s.status === 'usual' && s.cycle);
+    const stale = Boolean(latest && !active.length && seasons.every(s => !s.count || s.status === 'past'));
+    const candidates = active.map(({ label, latest, cycle }) => ({
+      ...parseTerm(`${label} ${latest.year + cycle}`), interval: cycle
+    })).sort((a,b) => a.sortValue - b.sortValue);
+    const expected = next ? null : candidates[0] || null;
+    const regular = stale ? seasons.filter(s => s.cycle) : active;
     const names=list=>list.map(s=>s.label).join(' & ');
     let rhythm;
     if(regular.length&&regular.every(s=>s.cycle===1))rhythm=regular.length===3?'Every term':regular.length===1?`Each ${regular[0].label}`:`${names(regular)} each year`;
-    else if(regular.length&&regular.every(s=>s.cycle===2))rhythm=`${names(regular)} · every 2 years`;
-    else if(regular.length)rhythm=regular.map(s=>`${s.label} ${s.cycle===2?'every 2 years':'yearly'}`).join(' · ');
+    else if(regular.length&&regular.every(s=>s.cycle===regular[0].cycle && s.latest.year % s.cycle === regular[0].latest.year % s.cycle))rhythm=`${names(regular)} · every ${regular[0].cycle} years`;
+    else if(regular.length)rhythm=regular.map(s=>`${s.label} ${s.cycle>1?`every ${s.cycle} years`:'yearly'}`).join(' · ');
     else if(years.length<3)rhythm='Not enough history';
-    else if(cadence===2)rhythm='Every 2 years · season varies';
+    else if(cadence>1)rhythm=`Every ${cadence} years · season varies`;
     else if(cadence===1)rhythm='Season varies by year';
     else rhythm='No consistent cycle';
     return {seasons,latest,next,expected,pastCount:past.length,cadence,stale,rhythm,limited:years.length<3};

@@ -215,15 +215,19 @@
     }
     return {events,unparsed};
   }
-  function enrollmentModel(doc, onlyBox = null) {
+  function enrollmentModel(doc, onlyBox = null, {checkedCoursesOnly = false} = {}) {
+    const checkedCourses = checkedCoursesOnly ? new Set(Array.from(
+      doc.querySelectorAll('input[type="checkbox"][id^="cnf_toggle_"]:checked'),
+      input => code(input.getAttribute('aria-label'))
+    )) : null;
     const courses = [], seen = new Set();
     for (const box of onlyBox ? [onlyBox] : doc.querySelectorAll('.course_box')) {
       if (box.closest('[data-sfu-share-ui], [hidden], [aria-hidden="true"]')) continue;
       const item = readCourse(box);
-      if (!item || seen.has(item.course)) continue;
+      if (!item || seen.has(item.course) || (checkedCourses && !checkedCourses.has(item.course))) continue;
       seen.add(item.course); courses.push(item);
     }
-    if (!courses.length) throw Error('No selected courses are available to share yet.');
+    if (!courses.length && !checkedCoursesOnly) throw Error('No selected courses are available to share yet.');
     const termText = text(doc.querySelector('.active-term-label')) || text(doc.querySelector('.term_label'));
     const termMatch = termText.match(/(20\d{2})\s*(Spring|Summer|Fall)|(Spring|Summer|Fall)\s*(20\d{2})/i);
     const term = termMatch ? `${termMatch[2] || termMatch[3]} ${termMatch[1] || termMatch[4]}` : 'Selected semester';

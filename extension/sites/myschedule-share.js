@@ -19,16 +19,17 @@
   function mount(){
     // Remove the old full-width helper banner, including controls from saved DOM.
     document.querySelectorAll('.sfu-share-toolbar').forEach(n=>n.remove());
-    if(!enabled){document.querySelectorAll('.sfu-share-copy,.sfu-share-course').forEach(n=>n.remove());return;}
+    if(!enabled){globalThis.SFUSemesterDifficulty?.mount(null);document.querySelectorAll('.sfu-share-copy,.sfu-share-course').forEach(n=>n.remove());return;}
     const boxes=Array.from(document.querySelectorAll('.course_box'));
     const host=document.querySelector('#createShareLink')?.parentElement;
+    globalThis.SFUSemesterDifficulty?.mount(boxes.length ? host : null);
     let overview=null;
     document.querySelectorAll('.sfu-share-copy').forEach(b=>{
       if(!overview && boxes.length && host && boundButtons.has(b))overview=b;
       else b.remove();
     });
     if(boxes.length && host){
-      overview ||= button('Copy schedule & stats',null);
+      overview ||= button('Copy',null);
       // Use the same native flat-button row as Print and Share.
       if(host.firstElementChild!==overview)host.prepend(overview);
     }

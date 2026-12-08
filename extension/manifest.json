@@ -261,6 +261,7 @@
       ],
       "js": [
         "share-snapshot.js",
+        "modules/semester-difficulty.js",
         "sites/myschedule-share.js"
       ],
       "css": [
@@ -280,7 +281,8 @@
     },
     {
       "resources": [
-        "vendor/darkreader.js"
+        "vendor/darkreader.js",
+        "icons/icon48.png"
       ],
       "matches": [
         "https://sfu.ca/*",

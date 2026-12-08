@@ -28,4 +28,33 @@ p=pattern(['Spring 2024','Summer 2024','Fall 2024','Spring 2025','Summer 2025','
 p=pattern(['Spring 2022','Summer 2023','Fall 2024','Spring 2025','Fall 2026']);assert.equal(p.rhythm,'Season varies by year');
 p=pattern(['Spring 2008','Spring 2009','Spring 2010']);assert(p.stale);assert.equal(p.rhythm,'Each Spring');
 p=pattern([]);assert.equal(p.rhythm,'Not enough history');
-console.log('Offering pattern: fixed seasons, annual and biennial evidence, irregular gaps, future isolation, unique terms, sparse/empty and stale history passed.');
+// MATH 304 changed seasons. The announced date must not count as past evidence.
+p=pattern(['Fall 2010','Fall 2013','Fall 2015','Spring 2019','Spring 2021','Spring 2023','Spring 2025','Spring 2027']);
+assert.equal(p.seasons[0].cycle,2);
+assert.equal(p.next.label,'Spring 2027');
+assert.equal(p.expected,null);
+assert.equal(p.rhythm,'Spring · every 2 years');
+
+// MATH 796 shifted from two-year to three-year Spring gaps.
+p=pattern(['Spring 2015','Spring 2017','Spring 2019','Spring 2022','Spring 2025']);
+assert.equal(p.expected.label,'Spring 2028');
+assert.equal(p.expected.interval,3);
+
+// ENGL 330 had a four-year Summer pattern, then missed Summer 2026.
+const summers=['Summer 2011','Summer 2012','Summer 2013','Summer 2014','Summer 2018','Summer 2022'];
+p=I.summarizeOfferingPattern(terms(summers),I.parseTerm('Spring 2026'));
+assert.equal(p.expected.label,'Summer 2026');
+assert.equal(p.expected.interval,4);
+p=pattern([...summers,'Fall 2026']);
+assert.equal(p.seasons[1].status,'past');
+assert.equal(p.seasons[1].cycle,4);
+assert.equal(p.expected,null);
+
+p=pattern(['Fall 2018','Fall 2022','Fall 2026']);
+assert.equal(p.expected.label,'Fall 2030');
+assert.equal(p.rhythm,'Fall · every 4 years');
+assert.equal(pattern(['Fall 2022','Fall 2026']).expected,null);
+p=pattern(['Spring 2018','Spring 2022','Spring 2026','Fall 2021','Fall 2023','Fall 2025']);
+assert.equal(p.rhythm,'Spring every 4 years · Fall every 2 years');
+assert.equal(p.expected.label,'Fall 2027');
+console.log('Offering patterns passed for annual and multi-year schedules, missed cycles and published dates.');

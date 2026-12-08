@@ -194,24 +194,16 @@ a[data-sfu-rmp-skeleton]::after {
   white-space: nowrap;
 }
 
-#sfu-course-hover-card .sfu-course-diggers-panel .sfu-course-hover-cd-link {
-  flex: 0 0 auto;
-  min-height: 30px;
-  padding: 6px 10px;
-  border: 1px solid var(--sfu-course-card-border, rgba(148, 163, 184, .3));
-  border-radius: 10px;
-  background: var(--sfu-course-card-strong, rgba(255, 255, 255, .7));
-  color: var(--sfu-course-card-text, inherit) !important;
-  font-size: 9.5px;
-  font-weight: 900;
-  line-height: 1;
+#sfu-course-hover-card .sfu-course-hover-cd-link {
+  color: inherit !important;
+  font: inherit;
+  white-space: nowrap;
   text-decoration: none !important;
 }
 
-#sfu-course-hover-card .sfu-course-diggers-panel .sfu-course-hover-cd-link:hover {
-  border-color: color-mix(in srgb, var(--sfu-course-card-accent, #ff5a63) 45%, var(--sfu-course-card-border, rgba(148, 163, 184, .3)));
-  background: color-mix(in srgb, var(--sfu-course-card-accent, #ff5a63) 11%, var(--sfu-course-card-strong, white));
-  color: var(--sfu-course-card-accent, #ff5a63) !important;
+#sfu-course-hover-card .sfu-course-hover-cd-link:is(:hover, :focus-visible) {
+  color: var(--sfu-course-card-accent) !important;
+  text-decoration: underline !important;
 }
 
 #sfu-course-hover-card .sfu-course-diggers-panel .sfu-course-insight-grid {
@@ -1429,4 +1421,32 @@ html[data-sfu-helper-dark-reader="on"] .sfu-outline-loading :is(.sfu-outline-loa
 #sfu-course-hover-card [data-course-card-section="rankings"]:has(> .sfu-rmp-scope-skeleton[data-sfu-rmp-skeleton])
   > :not(.sfu-rmp-scope-skeleton) {
   display: none;
+}
+
+#sfu-course-hover-card [data-course-card-section]:has(> .sfu-section-copy) {
+  position: relative;
+}
+#sfu-course-hover-card [data-course-card-section]:has(> .sfu-section-copy)
+  :is(.sfu-course-insight-head, .sfu-course-history-overview-head, .sfu-course-hover-history-summary,
+      .sfu-course-hover-section-title, .sfu-prerequisite-summary, .sfu-course-hover-empty) {
+  padding-inline-end: 28px;
+}
+#sfu-course-hover-card .sfu-section-copy {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--sfu-course-card-muted, #64748b);
+  cursor: pointer;
+  transition: color .15s;
+}
+#sfu-course-hover-card .sfu-section-copy:is(:hover, :focus-visible, :disabled) {
+  color: var(--sfu-course-card-accent);
 }
