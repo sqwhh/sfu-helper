@@ -42,7 +42,7 @@ Use Node.js 24, npm, and the `zip` and `unzip` commands. Install development dep
 
 | Command | Result |
 | --- | --- |
-| `npm run build:dev` | Unpacked development extension in `dist/development` with JavaScript source maps |
+| `npm run dev` | Unpacked development extension in `dist/development` with JavaScript source maps |
 | `npm run lint` | JavaScript syntax checks |
 | `npm run typecheck` | Strict checks for the shared TypeScript contracts and typed rating helpers |
 | `npm test` | Offline unit and request-manager tests |
@@ -50,7 +50,7 @@ Use Node.js 24, npm, and the `zip` and `unzip` commands. Install development dep
 | `npm run test:browser` | Load the extension and run browser tests against local fixtures |
 | `npm run build` | Minified extension in `dist/extension` and `dist/sfu-helper-<version>.zip` |
 
-Load either unpacked directory through Chrome's extension screen. For migration testing, use the same unpacked directory and Chrome profile before and after replacing the files. Use a separate test profile for fixture data.
+Load `dist/development` through **Load unpacked** at `chrome://extensions`. After editing the source, run `npm run dev` again, reload SFU Helper on Chrome's extension screen, and refresh the website tab. For migration testing, use the same unpacked directory and Chrome profile before and after replacing the files. Use a separate test profile for fixture data.
 
 The manifest is the version source. CI checks the production build and retains its ZIP. A version tag builds the archive through GitHub Actions. Review the CI artifact before manually uploading it to the Chrome Web Store.
 
