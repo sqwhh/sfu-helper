@@ -9,9 +9,14 @@ globalThis.SFUPublicCache = (() => {
   function open() {
     if (opening) return opening;
     opening = new Promise((resolve, reject) => {
-      const request = indexedDB.open("sfu-helper-public-http-v1", 1);
-      request.onupgradeneeded = () => {
-        request.result.createObjectStore("responses").createIndex("expiry", "expiresAt");
+      const request = indexedDB.open("sfu-helper-public-http-v1", 2);
+      request.onupgradeneeded = event => {
+        if (event.oldVersion < 1) request.result.createObjectStore("responses").createIndex("expiry", "expiresAt");
+        if (event.oldVersion < 2) {
+          const derived = request.result.createObjectStore("derived");
+          derived.createIndex("expiry", "expiresAt");
+          derived.put(0, "!generation");
+        }
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
@@ -23,11 +28,11 @@ globalThis.SFUPublicCache = (() => {
     return opening;
   }
 
-  async function transaction(mode, run) {
+  async function transaction(mode, run, storeName = "responses") {
     const db = await open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction("responses", mode);
-      const result = run(tx.objectStore("responses"));
+      const tx = db.transaction(storeName, mode);
+      const result = run(tx.objectStore(storeName));
       tx.oncomplete = () => resolve(result?.result);
       tx.onabort = () => reject(tx.error);
       tx.onerror = () => reject(tx.error);
@@ -51,21 +56,25 @@ globalThis.SFUPublicCache = (() => {
     if (entry.response.responseText.length > maxEntryChars) return Promise.resolve();
     return enqueue(() => transaction("readwrite", store => {
       store.put(entry, key);
-      const count = store.count();
-      count.onsuccess = () => {
-        let excess = count.result - limit;
-        const eviction = store.index("expiry").openCursor();
-        eviction.onsuccess = () => {
-          const cursor = eviction.result;
-          if (!cursor || (excess <= 0 && cursor.key > Date.now())) return;
-          cursor.delete();
-          excess--;
-          cursor.continue();
-        };
-      };
+      evict(store, limit);
     }));
   }
 
+  function evict(store, maximum) {
+    const count = store.count();
+    count.onsuccess = () => {
+      let excess = count.result - maximum;
+      const eviction = store.index("expiry").openCursor();
+      eviction.onsuccess = () => {
+        const cursor = eviction.result;
+        if (!cursor || (excess <= 0 && cursor.key > Date.now())) return;
+        cursor.delete();
+        excess--;
+        cursor.continue();
+      };
+    };
+  }
+
   const clear = () => enqueue(() => transaction("readwrite", store => store.clear()));
-  return { get, put, clear };
+  return { get, put, clear, transaction, evict };
 })();

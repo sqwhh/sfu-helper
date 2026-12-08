@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
+const { execFileSync } = require('node:child_process');
 const { test } = require('node:test');
 const { chromium } = require('playwright');
 const extensionPath = path.resolve(process.env.SFU_E2E_EXTENSION_DIR || path.join(__dirname, '../../extension'));
@@ -161,4 +162,137 @@ test('Migrated academic records survive a worker restart, stay outside website s
   const deleted = await restored.evaluate(() => chrome.runtime.sendMessage({ type: 'SFU_ACADEMIC_DELETE' }));
   assert.equal(deleted.ok, true);
   assert.deepEqual((await read(restored)).private.takenCourseSemesters, []);
+});
+
+test('Public derived caches upgrade, survive browser restart, and reject stale or authenticated results', { timeout: 30000 }, async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'sfu-cache-'));
+  let context = await launch(profile);
+  t.after(async () => {
+    await context.close();
+    fs.rmSync(profile, { recursive: true, force: true });
+  });
+
+  let worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  const key = 'professor-v9:fixture instructor';
+  const history = 'coursys-course-instructors-v21-unassigned-history:CMPT225';
+  const raw = 'GET:https://www.ratemyprofessors.com/professor/42:';
+  const prefix = 'course-rmp-helper-v2:';
+  await worker.evaluate(async ({ key, history, raw, prefix }) => {
+    // The previous version stored only raw HTTP responses in IndexedDB.
+    await new Promise((resolve, reject) => {
+      const request = indexedDB.open('sfu-helper-public-http-v1', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('responses').createIndex('expiry', 'expiresAt');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('responses', 'readwrite');
+        tx.objectStore('responses').put({
+          expiresAt: Date.now() + 60_000,
+          response: { ok: true, status: 200, responseText: '<html>Fixture</html>' }
+        }, raw);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    });
+    await chrome.storage.local.set({
+      [prefix + key]: { data: { legacyId: '42' }, savedAt: Date.now() - 1000 },
+      [prefix + history]: {
+        data: { source: 'coursys-page-bridge-full', full: true, instructors: [] },
+        savedAt: Date.now() - 1000
+      }
+    });
+  }, { key, history, raw, prefix });
+
+  const initial = await worker.evaluate(async ({ key, history, raw, prefix }) => ({
+    derived: (await SFUDerivedCache.get(key))?.data,
+    history: await SFUDerivedCache.get(history),
+    raw: (await SFUPublicCache.get(raw))?.response.responseText,
+    legacyKeys: Object.keys(await chrome.storage.local.get([prefix + key, prefix + history]))
+  }), { key, history, raw, prefix });
+  assert.deepEqual(initial, {
+    derived: { legacyId: '42' }, history: null, raw: '<html>Fixture</html>', legacyKeys: []
+  });
+
+  await context.close();
+  context = await launch(profile);
+  worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  assert.deepEqual(await worker.evaluate(async key => (await SFUDerivedCache.get(key)).data, key), { legacyId: '42' });
+
+  const result = await worker.evaluate(async ({ key, history }) => {
+    const before = Date.now() - 1;
+    await SFUDerivedCache.clear();
+    const after = Date.now() + 1;
+    while (Date.now() < after) await new Promise(resolve => setTimeout(resolve, 1));
+    return {
+      old: await SFUDerivedCache.put(key, { legacyId: '99' }, Date.now(), before),
+      bridge: await SFUDerivedCache.put(history, {
+        source: 'coursys-page-bridge-full', full: true, instructors: [{ name: 'Fixture' }]
+      }, Date.now(), after),
+      fresh: await SFUDerivedCache.put(key, { legacyId: '43' }, Date.now(), after)
+    };
+  }, { key, history });
+  assert.deepEqual(result, { old: false, bridge: false, fresh: true });
+});
+
+test('goSFU history imports synthetic grades and credits into Course Planner', { timeout: 30000 }, async t => {
+  const context = await launch('');
+  t.after(() => context.close());
+  const url = 'https://sims.erp.sfu.ca/fixture-course-history';
+  await context.route(/^https?:\/\//, route => route.request().url() === url
+    ? route.fulfill({ contentType: 'text/html', body: fixture('gosfu-history.html') }) : route.abort());
+  const history = context.pages()[0];
+  await history.goto(url);
+  await history.locator('#sfu-course-history-import-button').click();
+  await history.waitForFunction(() => /Synced/.test(document.getElementById('sfu-course-history-import-status')?.textContent));
+  assert.equal(await history.evaluate(() => localStorage.getItem('course-rmp-helper-v2:settings')), null);
+
+  const planner = await context.newPage();
+  await planner.goto((await originFor(context)) + '/taken-courses.html');
+  await planner.waitForFunction(() => /^4(?:\.0+)?$/.test(document.getElementById('gpa-value').textContent.trim()));
+  assert.equal((await planner.locator('#gpa-credits-count').textContent()).trim(), '3');
+});
+
+test('Crowdmark downloads a PDF from an offline assessment fixture', { timeout: 30000 }, async t => {
+  const context = await launch('');
+  t.after(() => context.close());
+  const url = 'https://app.crowdmark.com/student/assessments/fixture';
+  await context.route(/^https?:\/\//, route => route.request().url() === url
+    ? route.fulfill({ contentType: 'text/html', body: fixture('crowdmark-assessment.html') }) : route.abort());
+  const assessment = context.pages()[0];
+  await assessment.goto(url);
+  const pending = assessment.waitForEvent('download', { timeout: 15000 });
+  await assessment.getByRole('button', { name: 'Download PDF' }).click();
+  const download = await pending;
+  assert.equal(download.suggestedFilename(), 'Fixture assessment-without-marks.pdf');
+  const pdf = fs.readFileSync(await download.path());
+  assert.match(pdf.toString('latin1'), /^%PDF-1\.4[\s\S]*\/Type \/Pages \/Count 1\b/);
+});
+
+test('Crowdmark course export navigates offline fixtures and places PDFs in order in the ZIP', { timeout: 30000 }, async t => {
+  const context = await launch('');
+  t.after(() => context.close());
+  const courseUrl = 'https://app.crowdmark.com/student/courses/fixture';
+  const entries = new Map([
+    [courseUrl, fixture('crowdmark-course.html')],
+    ['https://app.crowdmark.com/student/assessments/fixture-1', fixture('crowdmark-assessment.html').replace(/Fixture assessment/g, 'First assessment')],
+    ['https://app.crowdmark.com/student/assessments/fixture-2', fixture('crowdmark-assessment.html').replace(/Fixture assessment/g, 'Second assessment')]
+  ]);
+  await context.route(/^https?:\/\//, route => {
+    const body = entries.get(route.request().url());
+    return body ? route.fulfill({ contentType: 'text/html', body }) : route.abort();
+  });
+  const page = context.pages()[0];
+  await page.goto(courseUrl);
+  await page.getByRole('button', { name: 'Download course ZIP' }).click();
+  await page.getByRole('checkbox', { name: 'Include teacher marks & comments' }).uncheck();
+  const pending = page.waitForEvent('download', { timeout: 20000 });
+  await page.getByRole('button', { name: 'Download ZIP', exact: true }).click();
+  const download = await pending;
+  const archive = await download.path();
+  const names = execFileSync('unzip', ['-Z1', archive], { encoding: 'utf8' }).trim().split('\n');
+  assert.deepEqual(names, ['001 - First assessment.pdf', '002 - Second assessment.pdf', 'export-report.json', 'README.txt']);
+  const report = JSON.parse(execFileSync('unzip', ['-p', archive, 'export-report.json'], { encoding: 'utf8' }));
+  assert.equal(report.complete, true);
+  assert.equal(report.teacherMarks, false);
+  assert.deepEqual(report.works.map(work => work.pages), [1, 1]);
 });

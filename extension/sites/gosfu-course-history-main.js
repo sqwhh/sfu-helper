@@ -6,10 +6,7 @@
 
   document.addEventListener("sfu-helper-open-course-history", () => {
     if (document.documentElement.dataset.sfuHelperCourseHistorySubmitted === "true") return;
-    const action = String(
-      document.documentElement.dataset.sfuHelperCourseHistoryAction
-      || "DERIVED_SSSACA2_SSS_ACAD_HISTORY"
-    );
+    const action = "DERIVED_SSSACA2_SSS_ACAD_HISTORY";
     const form = document.forms?.win0 || document.querySelector("form[name='win0']");
     if (typeof window.submitAction_win0 !== "function" || !form) {
       document.dispatchEvent(new Event("sfu-helper-course-history-bridge-not-ready"));

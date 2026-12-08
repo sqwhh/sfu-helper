@@ -6,6 +6,7 @@ importScripts(
   "core/diagnostics.js",
   "core/api-operations.js",
   "core/public-cache.js",
+  "core/derived-cache.js",
   "core/request-manager.js",
   "crowdmark/crowdmark-export-core.js",
   "crowdmark/crowdmark-background.js",
@@ -380,6 +381,13 @@ const routes = new Map([
     const operation = SFUApiOperations.graphqlOperation(message.operation, message.variables);
     return fetchPublic(operation, message);
   })],
+  ["SFU_DERIVED_CACHE_GET", authorized("feature", async ({ key }) => {
+    return { ok: true, entry: await SFUDerivedCache.get(key) };
+  })],
+  ["SFU_DERIVED_CACHE_PUT", authorized("feature", async ({ key, data, startedAt }) => {
+    const saved = await SFUDerivedCache.put(key, data, Date.now(), startedAt);
+    return { ok: true, saved };
+  })],
   ["SFU_STORAGE_GET", authorized("extension feature", (message, sender, context) => serialStorageChange(async () => {
     if (!Array.isArray(message.keys) || message.keys.length > protectedKeys.size + 1
         || message.keys.some(key => key !== settingsKey && !canAccessExtra(key, context, false))) return rejectRequest();
@@ -464,7 +472,7 @@ const routes = new Map([
     return { ok: true };
   })],
   ["SFU_RMP_CLEAR_BACKGROUND_MEMORY_CACHE", authorized("extension", async () => {
-    await SFURequests.clear();
+    await Promise.all([SFURequests.clear(), SFUDerivedCache.clear()]);
     await chrome.storage.local.set({ [STORAGE_PREFIX + "cache-revision"]: Date.now() });
     return { ok: true };
   })],

@@ -236,3 +236,15 @@ test('Provider cooldown respects a public response Retry-After', async () => {
   assert.equal((await context.SFURequests.request(operation, { bypassCache: true })).status, 429);
   assert.equal(calls, 1);
 });
+
+test('Site detection preserves an inherited goSFU iframe and prioritizes the CourSys table', () => {
+  const context = modules();
+  load(context, 'core/site-context.js');
+  const { detect } = context.SFUSiteContext;
+  const plainDocument = { title: '', querySelector: () => null };
+  assert.equal(detect(plainDocument, new URL('https://myschedule.erp.sfu.ca/mySchedule')), 'myschedule');
+  assert.equal(detect(plainDocument, new URL('https://www.sfu.ca/students/calendar/2027/spring/courses.html')), 'calendar');
+  assert.equal(detect(plainDocument, new URL('https://www.sfu.ca/outlines.html')), 'outlines');
+  assert.equal(detect(plainDocument, { protocol: 'about:', pathname: 'srcdoc', ancestorOrigins: ['https://go.sfu.ca'] }), 'gosfu');
+  assert.equal(detect({ querySelector: selector => selector === '#courses' }, new URL('https://www.sfu.ca')), 'coursys');
+});

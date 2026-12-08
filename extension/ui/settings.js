@@ -945,14 +945,14 @@ async function clearRmpCache() {
     return;
   }
   const allValues = await chrome.storage.local.get(null);
-  const preserved = new Set(['settings','action-log-v3','log-mode','academic-storage-version','academic-revision','academic-auto-sync-paused','subject-preferences','academic-requirements','program-progress-preferences','wqb-course-data','course-details','course-card-layout'].map(name=>STORAGE_PREFIX+name));
+  const preserved = new Set(['settings','cache-revision','action-log-v3','log-mode','academic-storage-version','academic-revision','academic-auto-sync-paused','subject-preferences','academic-requirements','program-progress-preferences','wqb-course-data','course-details','course-card-layout'].map(name=>STORAGE_PREFIX+name));
   const keysToDelete = Object.keys(allValues).filter(key=>key.startsWith(STORAGE_PREFIX)&&!preserved.has(key));
   if (keysToDelete.length) await chrome.storage.local.remove(keysToDelete);
 
-  try {
-    await chrome.runtime.sendMessage({ type: "SFU_RMP_CLEAR_BACKGROUND_MEMORY_CACHE" });
-  } catch {
-    // Ignore if service worker is not ready.
+  const response = await chrome.runtime.sendMessage({ type: "SFU_RMP_CLEAR_BACKGROUND_MEMORY_CACHE" }).catch(() => null);
+  if (!response?.ok) {
+    setCacheStatus("Could not clear all caches. Try again.");
+    return;
   }
 
   await appendPopupLog("cache.clear", { removed: keysToDelete.length, scope: "extension+content" });

@@ -94,6 +94,7 @@ function isSfuHelperHtmlDocument() {
 
     const memoryCache = new Map();
     const derivedCache = new Map();
+    let derivedCacheClearedAt = 0;
     const MEMORY_CACHE_LIMIT = 700;
     const RMP_GRAPHQL_RATE_LIMIT_COOLDOWN_MS = 2 * 60 * 1000;
     const RMP_GRAPHQL_REQUEST_SPACING_MS = 220;
@@ -855,6 +856,7 @@ function isSfuHelperHtmlDocument() {
     }
 
     function getCacheMaxAgeMs(key, data, overrideMs = null) {
+        if (data?.complete === false && /^(?:course-stats|course-ratings)-/.test(key)) return 20 * 60_000;
         if (Number.isFinite(Number(overrideMs)) && Number(overrideMs) > 0) return Number(overrideMs);
         const normalizedKey = String(key || "");
         if (/^professor-v/i.test(normalizedKey)) {
@@ -874,43 +876,36 @@ function isSfuHelperHtmlDocument() {
         return entry.data;
     }
 
-    function cacheSet(key, data) {
+    function cacheSet(key, data, savedAt = Date.now()) {
+        if (savedAt <= derivedCacheClearedAt || savedAt < (derivedCache.get(key)?.savedAt || 0)) return;
         derivedCache.delete(key);
-        derivedCache.set(key, { savedAt: Date.now(), data });
+        derivedCache.set(key, { savedAt, data });
         if (derivedCache.size > MEMORY_CACHE_LIMIT) derivedCache.delete(derivedCache.keys().next().value);
     }
 
     async function sharedCacheGet(key, maxAgeOverrideMs = null) {
         try {
-            if (typeof chrome === "undefined" || !chrome.storage || !chrome.storage.local) return null;
-            const storageKey = STORAGE_PREFIX + key;
-            const stored = await chrome.storage.local.get(storageKey);
-            const parsed = stored && stored[storageKey];
-            if (!parsed || typeof parsed !== "object") return null;
-            const maxAgeMs = getCacheMaxAgeMs(key, parsed.data, maxAgeOverrideMs);
-            if (Date.now() - Number(parsed.savedAt || 0) > maxAgeMs) {
-                chrome.storage.local.remove(storageKey).catch(() => {});
-                return null;
-            }
-            return parsed.data || null;
+            const response = await chrome.runtime.sendMessage({ type: "SFU_DERIVED_CACHE_GET", key });
+            const entry = response?.ok && response.entry;
+            if (!entry || entry.savedAt <= derivedCacheClearedAt
+                || Date.now() - entry.savedAt >= getCacheMaxAgeMs(key, entry.data, maxAgeOverrideMs)) return null;
+            if (!cacheGet(key, maxAgeOverrideMs)) cacheSet(key, entry.data, entry.savedAt);
+            return entry.data;
         } catch {
             return null;
         }
     }
 
-    async function sharedCacheSet(key, data) {
-        try {
-            if (typeof chrome === "undefined" || !chrome.storage || !chrome.storage.local) return;
-            const storageKey = STORAGE_PREFIX + key;
-            await chrome.storage.local.set({
-                [storageKey]: {
-                    savedAt: Date.now(),
-                    data
-                }
-            });
-        } catch {
-            // Ignore extension storage errors.
-        }
+    async function sharedCacheSet(key, data, startedAt) {
+        if (startedAt <= derivedCacheClearedAt) return;
+        await chrome.runtime.sendMessage({ type: "SFU_DERIVED_CACHE_PUT", key, data, startedAt }).catch(() => {});
+    }
+
+    function releaseMemoryRequest(key, promise) {
+        const release = () => {
+            if (memoryCache.get(key) === promise) memoryCache.delete(key);
+        };
+        promise.then(release, release);
     }
 
     function getSafeCurrentUrl() {
@@ -1031,7 +1026,6 @@ function isSfuHelperHtmlDocument() {
             // navigation, so ask the pre-registered MAIN-world bridge to call the
             // already-loaded PeopleSoft function directly instead. Data attributes are
             // used because they are safely shared between isolated and MAIN worlds.
-            document.documentElement.dataset.sfuHelperCourseHistoryAction = "DERIVED_SSSACA2_SSS_ACAD_HISTORY";
             document.documentElement.dataset.sfuHelperCourseHistoryRequestedAt = String(requestedAt);
             document.dispatchEvent(new Event("sfu-helper-open-course-history"));
             appendActionLog("takenCourses.openCourseHistory.bridgeRequest", {
@@ -2388,6 +2382,7 @@ function isSfuHelperHtmlDocument() {
             return memoryCache.get(promiseKey);
         }
 
+        const startedAt = Date.now();
         const promise = (async () => {
             const sharedCached = await sharedCacheGet(cacheKey);
             if (sharedCached?.id || sharedCached?.legacyId || sharedCached?.confirmedMissing) {
@@ -2510,8 +2505,8 @@ function isSfuHelperHtmlDocument() {
                 // Only the scoped GraphQL searches can confirm a miss for both campuses.
                 if (searchComplete && !isRmpGraphqlRateLimited()) {
                     const miss = { confirmedMissing: true };
-                    cacheSet(cacheKey, miss);
-                    await sharedCacheSet(cacheKey, miss);
+                    if (startedAt > derivedCacheClearedAt) cacheSet(cacheKey, miss);
+                    await sharedCacheSet(cacheKey, miss, startedAt);
                 }
                 return null;
             }
@@ -2526,16 +2521,13 @@ function isSfuHelperHtmlDocument() {
                 rating: professor.rating ?? "",
                 profileUrl: professor.profileUrl || ""
             }, "info", "rmp");
-            cacheSet(cacheKey, professor);
-            sharedCacheSet(cacheKey, professor).catch(() => {});
+            if (startedAt > derivedCacheClearedAt) cacheSet(cacheKey, professor);
+            sharedCacheSet(cacheKey, professor, startedAt).catch(() => {});
             return professor;
         })();
 
         setMemoryCache(promiseKey, promise);
-        const release = () => {
-            if (memoryCache.get(promiseKey) === promise) memoryCache.delete(promiseKey);
-        };
-        promise.then(release, release);
+        releaseMemoryRequest(promiseKey, promise);
         return promise;
     }
 
@@ -2628,12 +2620,10 @@ function isSfuHelperHtmlDocument() {
         const promiseKey = `promise:${cacheKey}`;
         if (memoryCache.has(promiseKey)) return memoryCache.get(promiseKey);
 
+        const startedAt = Date.now();
         const promise = (async () => {
             const sharedCached = await sharedCacheGet(cacheKey, RMP_COURSE_CACHE_MS);
-            if (sharedCached) {
-                cacheSet(cacheKey, sharedCached);
-                return sharedCached;
-            }
+            if (sharedCached) return sharedCached;
 
             const matching = [];
             let after = null;
@@ -2675,15 +2665,13 @@ function isSfuHelperHtmlDocument() {
                 complete,
                 ratings: matching
             };
-            cacheSet(cacheKey, result);
-            sharedCacheSet(cacheKey, result).catch(() => {});
+            if (startedAt > derivedCacheClearedAt) cacheSet(cacheKey, result);
+            sharedCacheSet(cacheKey, result, startedAt).catch(() => {});
             return result;
         })();
 
         setMemoryCache(promiseKey, promise);
-        promise.then((result) => {
-            if (!result) memoryCache.delete(promiseKey);
-        }).catch(() => memoryCache.delete(promiseKey));
+        releaseMemoryRequest(promiseKey, promise);
         return promise;
     }
 
@@ -2789,7 +2777,10 @@ function isSfuHelperHtmlDocument() {
         const promiseKey = `promise:${cacheKey}`;
         if (memoryCache.has(promiseKey)) return memoryCache.get(promiseKey);
 
+        const startedAt = Date.now();
         const promise = (async () => {
+            const shared = await sharedCacheGet(cacheKey);
+            if (shared) return shared;
             let stats = { rating: null, difficulty: null, count: 0, source: "none" };
 
             try {
@@ -2830,14 +2821,14 @@ function isSfuHelperHtmlDocument() {
             }
 
             if (!["none", "ratings-unavailable", "rmp-graphql-cooldown"].includes(stats.source)) {
-                cacheSet(cacheKey, stats);
-                sharedCacheSet(cacheKey, stats).catch(() => {});
+                if (startedAt > derivedCacheClearedAt) cacheSet(cacheKey, stats);
+                sharedCacheSet(cacheKey, stats, startedAt).catch(() => {});
             }
             return stats;
         })();
 
         setMemoryCache(promiseKey, promise);
-        promise.catch(() => memoryCache.delete(promiseKey));
+        releaseMemoryRequest(promiseKey, promise);
         return promise;
     }
 
@@ -5509,7 +5500,7 @@ function isSfuHelperHtmlDocument() {
         return Number(validA.fetchedAt || 0) >= Number(validB.fetchedAt || 0) ? validA : validB;
     }
 
-    async function persistCourseInstructorCache(cacheKey, result) {
+    async function persistCourseInstructorCache(cacheKey, result, startedAt) {
         if (!result || !result.full || !Array.isArray(result.instructors) || !result.instructors.length) return;
 
         const currentLocal = cacheGet(cacheKey);
@@ -5517,8 +5508,8 @@ function isSfuHelperHtmlDocument() {
         const currentBest = chooseRicherCourseInstructorCache(currentLocal, currentShared);
         const nextBest = chooseRicherCourseInstructorCache(currentBest, result);
 
-        cacheSet(cacheKey, nextBest);
-        await sharedCacheSet(cacheKey, nextBest);
+        if (startedAt > derivedCacheClearedAt) cacheSet(cacheKey, nextBest);
+        await sharedCacheSet(cacheKey, nextBest, startedAt);
     }
 
     async function collectCoursysBridgeCourseOfferings(courseCode) {
@@ -5576,17 +5567,14 @@ function isSfuHelperHtmlDocument() {
         const promiseKey = `promise:${cacheKey}`;
         if (memoryCache.has(promiseKey)) return memoryCache.get(promiseKey);
 
+        const startedAt = Date.now();
         const promise = (async () => {
             const localCached = cacheGet(cacheKey);
             const sharedCached = await sharedCacheGet(cacheKey);
             const cached = chooseRicherCourseInstructorCache(localCached, sharedCached);
 
             if (cached && Array.isArray(cached.instructors)) {
-                // chrome.storage.local is shared between CourSys, Calendar, goSFU, and mySchedule.
-                // That prevents Calendar from recomputing a smaller background-only result when
-                // CourSys already found a richer DataTables bridge result for the same course.
                 if (!isCourSysBrowseContext || cached.source === "coursys-page-bridge-full") {
-                    cacheSet(cacheKey, cached);
                     appendActionLog("coursys.fullCourseData", {
                         course: getDisplayCourseCode(normalized),
                         source: `${cached.source || "cached-full"}-shared-cache`,
@@ -5740,7 +5728,7 @@ function isSfuHelperHtmlDocument() {
             });
 
             const best = candidates[0] || makeResult([], "none", false);
-            if (best.instructors.length && best.full) await persistCourseInstructorCache(cacheKey, best);
+            if (best.instructors.length && best.full) await persistCourseInstructorCache(cacheKey, best, startedAt);
 
             if (best.instructors.length) {
                 logChosen(best.full ? "coursys.fullCourseData" : "coursys.fallbackVisibleData", best);
@@ -5758,9 +5746,7 @@ function isSfuHelperHtmlDocument() {
         })();
 
         setMemoryCache(promiseKey, promise);
-        promise.then((result) => {
-            if (!result || !result.full) memoryCache.delete(promiseKey);
-        }).catch(() => memoryCache.delete(promiseKey));
+        releaseMemoryRequest(promiseKey, promise);
         return promise;
     }
 
@@ -6030,6 +6016,7 @@ ${highlightTitle}`
             return chooseRicherCourseRankingCache(localCached, sharedCached);
         })();
         setMemoryCache(promiseKey, promise);
+        releaseMemoryRequest(promiseKey, promise);
         return promise;
     }
 
@@ -6098,14 +6085,14 @@ ${highlightTitle}`
         return validA;
     }
 
-    async function persistCourseRankingCache(cacheKey, result) {
+    async function persistCourseRankingCache(cacheKey, result, startedAt) {
         if (!result || !result.fullData || !Array.isArray(result.professors) || !result.professors.length) return result;
         const currentLocal = cacheGet(cacheKey);
         const currentShared = await sharedCacheGet(cacheKey);
         const currentBest = chooseRicherCourseRankingCache(currentLocal, currentShared);
         const nextBest = chooseRicherCourseRankingCache(currentBest, result);
-        cacheSet(cacheKey, nextBest);
-        await sharedCacheSet(cacheKey, nextBest);
+        if (startedAt > derivedCacheClearedAt) cacheSet(cacheKey, nextBest);
+        await sharedCacheSet(cacheKey, nextBest, startedAt);
         return nextBest;
     }
 
@@ -6121,12 +6108,12 @@ ${highlightTitle}`
         const promiseKey = `promise:${cacheKey}:${options.highPriority ? "hi" : "normal"}`;
         if (memoryCache.has(promiseKey)) return memoryCache.get(promiseKey);
 
+        const startedAt = Date.now();
         const promise = (async () => {
             const localCached = cacheGet(cacheKey);
             const sharedCached = await sharedCacheGet(cacheKey);
             const cached = chooseRicherCourseRankingCache(localCached, sharedCached);
             if (cached && Array.isArray(cached.professors)) {
-                if (cached !== localCached) cacheSet(cacheKey, cached);
                 appendActionLog("courseRanking.loaded", {
                     course: getDisplayCourseCode(normalized),
                     scope: rankingScope,
@@ -6224,7 +6211,7 @@ ${highlightTitle}`
                 unassignedHistory: instructorRows.filter((entry) => entry.historyOnly),
                 professors: uniqueProfessors
             };
-            const persistedResult = result.fullData ? await persistCourseRankingCache(cacheKey, result) : result;
+            const persistedResult = result.fullData ? await persistCourseRankingCache(cacheKey, result, startedAt) : result;
             appendActionLog("courseRanking.loaded", {
                 course: getDisplayCourseCode(normalized),
                 scope: rankingScope,
@@ -6239,9 +6226,7 @@ ${highlightTitle}`
         })();
 
         setMemoryCache(promiseKey, promise);
-        promise.then((result) => {
-            if (!result || !result.fullData) memoryCache.delete(promiseKey);
-        }).catch(() => memoryCache.delete(promiseKey));
+        releaseMemoryRequest(promiseKey, promise);
         return promise;
     }
 
@@ -7038,9 +7023,9 @@ CourSys history: ${teachingText}${currentLabel}`;
         const maxAge = 24 * 60 * 60 * 1000;
         const localCached = cacheGet(cacheKey);
         if (localCached?.stats && Date.now() - Number(localCached.fetchedAt || 0) < maxAge) return localCached.stats;
+        const startedAt = Date.now();
         const sharedCached = await sharedCacheGet(cacheKey);
         if (sharedCached?.stats && Date.now() - Number(sharedCached.fetchedAt || 0) < maxAge) {
-            cacheSet(cacheKey, sharedCached);
             return sharedCached.stats;
         }
 
@@ -7054,8 +7039,8 @@ CourSys history: ${teachingText}${currentLabel}`;
         const stats = { ...metrics, distribution };
         if (!gradeData) return stats;
         const payload = { stats, fetchedAt: Date.now(), url };
-        cacheSet(cacheKey, payload);
-        sharedCacheSet(cacheKey, payload).catch(() => {});
+        if (startedAt > derivedCacheClearedAt) cacheSet(cacheKey, payload);
+        sharedCacheSet(cacheKey, payload, startedAt).catch(() => {});
         return stats;
     }
 
@@ -8818,13 +8803,14 @@ CourSys history: ${teachingText}${currentLabel}`;
     }
 
     function getCurrentRmpSiteInfo() {
-        if (document.querySelector("#courses") || location.hostname === "coursys.sfu.ca") {
+        const site = SFUSiteContext.detect(document, location);
+        if (site === "coursys") {
             return { key: "rmpCourSysEnabled", label: "CourSys", pageKind: "coursys" };
         }
-        if (isMySchedulePage()) {
+        if (site === "myschedule") {
             return { key: "rmpMyScheduleEnabled", label: "mySchedule", pageKind: "myschedule" };
         }
-        if (/^(sims\.erp\.sfu\.ca|go\.sfu\.ca)$/i.test(location.hostname)) {
+        if (site === "gosfu") {
             const pageText = `${document.title || ""} ${location.href || ""}`;
             const isHistory = isCourseHistoryImportPage() || /my\s+course\s+history|course\s+history/i.test(pageText);
             const isCart = Boolean(getPeopleSoftExplicitRows().length || getPeopleSoftCourseCartTables().length) || /course\s+cart|ssr_ssenrl_cart|enrollment\s+course\s+cart/i.test(pageText);
@@ -8834,10 +8820,10 @@ CourSys history: ${teachingText}${currentLabel}`;
                 pageKind: isHistory ? "gosfu-history" : isCart ? "gosfu-cart" : "gosfu"
             };
         }
-        if (isCourseOutlinePage()) {
+        if (site === "outlines") {
             return { key: "rmpOutlinesEnabled", label: "Course Outlines", pageKind: "outlines" };
         }
-        if (isCalendarPage()) {
+        if (site === "calendar") {
             return { key: "rmpCalendarEnabled", label: "SFU Calendar", pageKind: "calendar" };
         }
         return null;
@@ -11041,12 +11027,17 @@ CourSys history: ${teachingText}${currentLabel}`;
     function processTableInternal() {
         addStyles();
         createSettingsMenu();
-        maybeOpenRequestedCourseHistory();
-        installCourseHistoryImportWidget();
+        const site = SFUSiteContext.detect(document, location);
+        if (site === "gosfu") {
+            maybeOpenRequestedCourseHistory();
+            installCourseHistoryImportWidget();
+        }
 
         const settings = loadSettings();
-        processCourSysHideTakenControl(settings);
-        processCourSysSubjectSearch(settings);
+        if (site === "coursys") {
+            processCourSysHideTakenControl(settings);
+            processCourSysSubjectSearch(settings);
+        }
         window.SFUCalendarPrerequisites?.refresh(settings, Boolean(settings.helperEnabled && settings.rmpCalendarEnabled));
         window.SFUOutlineHistory?.mount({ enabled: Boolean(settings.helperEnabled && settings.rmpCourSysEnabled), getJson: requestJsonNoMemoryCache, getHistory: course => fetchCoursysInstructorRows(course, { fullTimeoutMs: 12000, reliableScan: false }) });
 
@@ -11067,21 +11058,14 @@ CourSys history: ${teachingText}${currentLabel}`;
             updateScanStatus();
             return;
         }
-        const handledCourSys = processCourSysTable();
-        const handledPeopleSoft = processPeopleSoftCourseCart() > 0;
-        const handledMySchedule = processMyScheduleResults() > 0;
-
+        if (site === "coursys") processCourSysTable();
+        if (site === "gosfu") processPeopleSoftCourseCart();
+        if (site === "myschedule") processMyScheduleResults();
+        if (site === "calendar" || (site === "outlines" && document.querySelector(".course-sections table"))) processCalendarSections();
+        if (site === "outlines") processOutlineInstructors();
 
         removeCourseDiggersPills();
         processCourseHoverTargets();
-
-        if (!handledCourSys && !handledPeopleSoft && !handledMySchedule && location.hostname === "www.sfu.ca") {
-            processCalendarSections();
-            processOutlineInstructors();
-            removeCourseDiggersPills();
-            processCourseHoverTargets();
-        }
-
         updateScanStatus();
         lockAllHelperPillPaint(document);
     }
@@ -11261,6 +11245,7 @@ CourSys history: ${teachingText}${currentLabel}`;
 
         keysToDelete.forEach((key) => localStorage.removeItem(key));
         memoryCache.clear();
+        derivedCacheClearedAt = Date.now();
         derivedCache.clear();
         prerequisiteRequests.clear();
         appendActionLog("cache.clearContent", { removed: keysToDelete.length });
