@@ -58,7 +58,9 @@ Run `npx playwright install chromium` once if Chromium is missing. The Crowdmark
 
 Use `npm run dev -- --no-sites` to start without opening the test sites, or add `--fresh-profile` for a temporary profile. If you prefer to load the build manually, run `npm run build:dev` and select `dist/development` in Chrome's **Load unpacked** dialog.
 
-The manifest is the version source. CI checks the production build and retains its ZIP. A GitHub Actions release tag such as `v3.18.31` must match the manifest version. Review the CI artifact before manually uploading it to the Chrome Web Store.
+The manifest is the version source. CI checks the production build and retains its ZIP. A published stable GitHub Release such as `v3.18.32` must use a tag that matches the manifest version; publishing that release submits its checked ZIP to the Chrome Web Store for review. The `Chrome Web Store release` workflow also supports manual deployment of an existing stable release tag for recovery.
+
+If another GitHub Actions workflow creates GitHub Releases, it must publish them with a GitHub App token or personal access token for the `release: published` workflow to run. Releases created with the built-in `GITHUB_TOKEN` do not start a second workflow run. Keep production deployment tied to publishing a stable GitHub Release; do not trigger it from tag creation.
 
 ## Data and diagnostics
 
