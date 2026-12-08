@@ -42,7 +42,8 @@ Use Node.js 24, npm, and the `zip` and `unzip` commands. Install development dep
 
 | Command | Result |
 | --- | --- |
-| `npm run dev` | Unpacked development extension in `dist/development` with JavaScript source maps |
+| `npm run dev` | Open Chromium with SFU Helper, restore the testing profile, and rebuild and reload on source edits |
+| `npm run build:dev` | Build the unpacked development extension in `dist/development` with JavaScript source maps |
 | `npm run lint` | JavaScript syntax checks |
 | `npm run typecheck` | Strict checks for the shared TypeScript contracts and typed rating helpers |
 | `npm test` | Offline unit and request-manager tests |
@@ -50,7 +51,9 @@ Use Node.js 24, npm, and the `zip` and `unzip` commands. Install development dep
 | `npm run test:browser` | Load the extension and run browser tests against local fixtures |
 | `npm run build` | Minified extension in `dist/extension` and `dist/sfu-helper-<version>.zip` |
 
-Load `dist/development` through **Load unpacked** at `chrome://extensions`. After editing the source, run `npm run dev` again, reload SFU Helper on Chrome's extension screen, and refresh the website tab. For migration testing, use the same unpacked directory and Chrome profile before and after replacing the files. Use a separate test profile for fixture data.
+Run `npx playwright install chromium` once if Chromium is missing. Then run `npm run dev`. It opens the SFU test tabs and keeps the session in `.dev-profile`. The launcher uses the previous unpacked installation directory when it exists so Chrome retains the same extension ID and test data. Source edits rebuild and reload SFU Helper. Refresh the site tab after a reload to pick up changed content scripts.
+
+Use `npm run dev -- --no-sites` to start without opening the test sites, or add `--fresh-profile` for a temporary profile. If you prefer to load the build manually, run `npm run build:dev` and select `dist/development` in Chrome's **Load unpacked** dialog.
 
 The manifest is the version source. CI checks the production build and retains its ZIP. A version tag builds the archive through GitHub Actions. Review the CI artifact before manually uploading it to the Chrome Web Store.
 

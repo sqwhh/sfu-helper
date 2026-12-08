@@ -2,13 +2,13 @@
   "name": "sfu-helper",
   "private": true,
   "scripts": {
-    "dev": "node scripts/build.mjs --dev",
+    "dev": "node scripts/dev.cjs",
     "lint": "node scripts/check-syntax.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.cjs",
     "test:browser": "node --test .github/tests/*.test.cjs",
     "build": "node scripts/build.mjs",
-    "build:dev": "npm run dev"
+    "build:dev": "node scripts/build.mjs --dev"
   },
   "devDependencies": {
     "esbuild": "0.25.12",

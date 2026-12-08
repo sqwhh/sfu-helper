@@ -2,7 +2,7 @@
 
 ## 3.18.31
 
-- Add `npm run dev` for building the unpacked extension with JavaScript source maps.
+- Restore `npm run dev` for launching Chromium, opening the SFU test tabs, and reloading the unpacked extension after source edits. Use `npm run build:dev` for a build with JavaScript source maps.
 - Move shared public rating and course-summary caches to bounded IndexedDB storage. Keep authenticated CourSys bridge results in the originating tab.
 - Select the page's site handler before scanning and keep the goSFU MAIN-world bridge on a fixed course-history action.
 - Verify the IndexedDB upgrade, cache persistence, synthetic goSFU import, and Crowdmark downloads in Chromium.
