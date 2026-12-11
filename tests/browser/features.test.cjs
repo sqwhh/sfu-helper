@@ -279,7 +279,7 @@ test('Course R shows tags for assigned instructors inside and outside the histor
  assert.deepEqual(errors, []);
 });
 
-test('Course R plots calculated instructor scores against CourSys semesters', async t => {
+test('Course R plots instructor scores and filters seat capacity by CourSys campus', async t => {
  const cached = data => ({savedAt: Date.now(), data});
  const seed = {
   [K + 'settings']: {courseWarningEnabled: false, courseProfessorHighlightEnabled: false},
@@ -288,19 +288,21 @@ test('Course R plots calculated instructor scores against CourSys semesters', as
  };
  const html = `<!doctype html><table id="courses">
   <thead><tr><th>Semester</th><th>Course</th><th>Title</th><th>Enrollment</th><th>Instructor(s)</th><th>Campus</th></tr></thead>
-  <tbody><tr><td>Fall 2021</td><td><a href="/browse/info/2021fa-cmpt-379-d100">CMPT 379 D100</a></td>
-  <td>Course</td><td></td><td>Avery Tester</td><td>Burnaby</td></tr></tbody></table>`;
+  <tbody><tr><td>Spring 2019</td><td><a href="/browse/info/2019sp-cmpt-379-d100">CMPT 379 D100</a></td>
+  <td>Course</td><td></td><td>Morgan Example</td><td>Burnaby</td></tr></tbody></table>`;
  const {page, errors} = await mockPage(browser, 'browse/', seed, html, 'https://coursys.sfu.ca');
  t.after(() => page.close());
  const nextSpring = `Spring ${new Date().getFullYear() + 1}`;
  await page.evaluate(nextSpring => {
   const rows = [
-   ['Fall 2021', 'CMPT 379 D100', 'Avery Tester'],
-   ['Fall 2021', 'CMPT 379 D200', 'Avery Tester'],
-   ['Fall 2021', 'CMPT 379 D300', 'Morgan Example'],
-   ['Spring 2019', 'CMPT 379 D100', 'Morgan Example'],
-   [nextSpring, 'CMPT 379 D100', 'TBA']
-  ].map(([term, course, instructor]) => [term, course, 'Course', '', instructor, 'Burnaby']);
+   ['Fall 2021', 'CMPT 379 D100', '80/100 (+20)', 'Avery Tester', 'Burnaby'],
+   ['Fall 2021', 'CMPT 379 D100', '81/100 (+15)', 'Avery Tester', 'Burnaby'],
+   ['Fall 2021', 'CMPT 379 D200', '<strong>110/120</strong>', 'Avery Tester', 'Burnaby'],
+   ['Fall 2021', 'CMPT 379 D300', '30/60', 'Morgan Example', 'Surrey'],
+   ['Fall 2021', 'CMPT 379 D400', '—', 'Morgan Example', 'Surrey'],
+   ['Spring 2019', 'CMPT 379 D100', '70/80', 'Morgan Example', 'Burnaby'],
+   [nextSpring, 'CMPT 379 D100', '0/100', 'TBA', 'Surrey']
+  ].map(([term, course, enrollment, instructor, campus]) => [term, course, 'Course', enrollment, instructor, campus]);
   const send = chrome.runtime.sendMessage;
   chrome.runtime.sendMessage = (message, callback) => {
    const url = message.url && new URL(message.url);
@@ -313,6 +315,30 @@ test('Course R plots calculated instructor scores against CourSys semesters', as
  await page.addStyleTag({path: path.join(ROOT, 'course-insights.css')});
  await modules(page, ['modules/course-data.js', 'modules/course-insights.js', 'modules/prerequisites.js', 'content.js']);
  await page.locator('.sfu-course-r-pill').click();
+ const capacity = page.locator('[data-course-card-section="capacity"]')
+  .getByRole('region', {name: 'Seat capacity by semester'});
+ const seats = capacity.getByRole('group', {name: 'Seat capacity by CourSys semester'});
+ await seats.waitFor();
+ const campus = capacity.getByRole('combobox', {name: 'Campus for seat capacity'});
+ assert.deepEqual(await campus.locator('option').allTextContents(), ['All campuses', 'Burnaby', 'Surrey']);
+ assert.equal(await campus.inputValue(), 'Burnaby');
+ assert.equal(await seats.getByRole('button', {name: 'Spring 2019 · 80 seats', pressed: true}).count(), 1);
+ await seats.getByRole('button', {name: 'Fall 2021 · 220 seats'}).press('Enter');
+ const capacityDetail = capacity.locator('.sfu-teaching-score-detail');
+ assert.match(await capacityDetail.innerText(), /220 seats · 2 sections/);
+ const sectionCards = capacityDetail.getByRole('listitem');
+ assert.deepEqual(await sectionCards.locator('.sfu-course-hover-prof-name').allTextContents(), ['CMPT 379 D100', 'CMPT 379 D200']);
+ assert.deepEqual(await sectionCards.locator('.sfu-course-hover-score').allTextContents(), ['100', '120']);
+ await campus.selectOption('');
+ assert.equal(await seats.getByRole('button', {name: 'Fall 2021 · 280 seats', pressed: true}).count(), 1);
+ assert.equal(await sectionCards.count(), 4);
+ await campus.selectOption('Surrey');
+ assert.equal(await seats.getByRole('button', {name: 'Spring 2019 · 80 seats'}).count(), 0);
+ assert.equal(await seats.getByRole('button', {name: 'Fall 2021 · 60 seats', pressed: true}).count(), 1);
+ assert.match(await capacityDetail.innerText(), /60 seats · 1 of 2 sections with capacity/);
+ assert.deepEqual(await sectionCards.locator('.sfu-course-hover-prof-meta').allTextContents(), ['Surrey · Seat capacity', 'Surrey · Capacity unavailable']);
+ await seats.getByRole('button', {name: `${nextSpring} · Scheduled · 100 seats`}).click();
+ assert.match(await capacityDetail.innerText(), /100 seats · 1 section/);
  const section = page.getByRole('region', {name: 'Instructor scores by semester'});
  const chart = section.getByRole('group', {name: 'Instructor scores by CourSys semester'});
  await chart.waitFor();
@@ -325,6 +351,17 @@ test('Course R plots calculated instructor scores against CourSys semesters', as
   'Sp 19', 'Fa 21', `Sp ${nextSpring.slice(-2)}`
  ]);
  const detail = section.locator('.sfu-teaching-score-detail');
+ const title = page.locator('.sfu-course-hover-title');
+ assert.deepEqual(await title.locator('span').allTextContents(), ['CMPT 379', 'Spring 2019']);
+ const [courseStyle, semesterStyle] = await title.locator('span').evaluateAll(nodes => nodes.map(node => {
+  const {fontSize, color} = getComputedStyle(node);
+  return {size: parseFloat(fontSize), color};
+ }));
+ assert.ok(semesterStyle.size < courseStyle.size);
+ assert.notEqual(semesterStyle.color, courseStyle.color);
+ assert.equal(await chart.getByRole('button', {name: 'Spring 2019 · 60/100', pressed: true}).count(), 1);
+ assert.equal(await detail.locator('.sfu-course-hover-prof-name').textContent(), 'Morgan Example');
+ await chart.getByRole('button', {name: 'Fall 2021 · 92/100, 60/100'}).click();
  assert.deepEqual(await detail.locator('.sfu-course-hover-prof-name').allTextContents(), ['Avery Tester', 'Morgan Example']);
  assert.deepEqual(await detail.locator('.sfu-course-hover-score').allTextContents(), ['92', '60']);
  assert.equal(await detail.locator('a.sfu-course-hover-prof-row').count(), 2);
@@ -388,10 +425,17 @@ test('Course R plots calculated instructor scores against CourSys semesters', as
    bitmap.close();
   }}});
  });
+ await chart.getByRole('button', {name: 'Fall 2021 · 92/100, 60/100'}).click();
  await page.getByRole('button', {name: 'Copy Instructor scores by semester as image'}).click();
  await page.waitForFunction(() => window.copiedImage, null, {timeout: 5000});
- assert.ok(await page.evaluate(() => window.imageLabels.includes('CMPT 379  ·  D100  ·  Fall 2021')));
+ assert.ok(await page.evaluate(() => window.imageLabels.includes('CMPT 379  ·  D100  ·  Spring 2019')));
  assert.deepEqual(await page.evaluate(() => window.copiedImage), ['image/png', true, true, true]);
+ await page.getByRole('button', {name: 'Close course ranking'}).click();
+ await page.locator('#courses tbody tr td').last().evaluate(cell => { cell.textContent = '—'; });
+ await page.locator('.sfu-course-r-pill').click();
+ await seats.waitFor();
+ assert.equal(await campus.inputValue(), '');
+ assert.equal(await seats.getByRole('button', {name: 'Fall 2021 · 280 seats'}).count(), 1);
  assert.deepEqual(errors, []);
 });
 
@@ -465,6 +509,7 @@ test('Course R places chances by the rankings, expands a single list, and links 
  const card = page.getByRole('dialog', {name: 'Course professor ranking'});
  const rankingSkeleton = card.locator('.sfu-rmp-ranking-skeleton[data-sfu-rmp-skeleton]');
  await rankingSkeleton.waitFor();
+ assert.equal(await card.locator('.sfu-course-hover-term').textContent(), 'Spring 2027');
  assert.equal(await rankingSkeleton.locator('.sfu-course-hover-prof-row').count(), 3);
  const loop = await rankingSkeleton.locator('.sfu-rmp-skeleton-shape').first().evaluate(element => {
   const animation = element.getAnimations().find(item => item.animationName === 'sfu-rmp-shimmer');
@@ -495,6 +540,10 @@ test('Course R places chances by the rankings, expands a single list, and links 
  const bottom = sections.locator('.sfu-course-hover-section').filter({has: page.getByText('Bottom 5', {exact: true})});
  const group = card.getByRole('group', {name: 'Rank professors by'});
  await bottom.waitFor();
+ assert.equal(await card.locator('.sfu-course-hover-term').textContent(), 'Spring 2027');
+ const selectedSemester = card.getByRole('button', {name: /^Spring 2027 · .*No score$/, pressed: true});
+ assert.equal(await selectedSemester.count(), 1);
+ assert.equal(await card.locator('.sfu-teaching-score-detail .sfu-course-hover-empty').textContent(), 'Instructor not recorded');
  const instructorSection = card.locator('[data-course-card-section="current"]');
  await instructorSection.getByText('Who might teach this section?', {exact: true}).waitFor();
  await instructorSection.getByText('CourSys History Teacher', {exact: true}).waitFor();
@@ -623,7 +672,14 @@ test('Course R places chances by the rankings, expands a single list, and links 
  const visibleSections = card.locator('.sfu-course-card-body > :visible');
  assert.ok((await gapsBetween(visibleSections)).every(gap => gap === 10));
  await pencil.click();
- assert.deepEqual(await gapsBetween(editor.locator('ol > li')), [4, 4, 4, 4, 4, 4, 4]);
+ assert.deepEqual(await gapsBetween(editor.locator('ol > li')), [4, 4, 4, 4, 4, 4, 4, 4]);
+ const capacityToggle = editor.getByRole('checkbox', {name: 'Seat capacity by semester'});
+ const capacityPanel = card.locator('[data-course-card-section="capacity"]');
+ await capacityToggle.uncheck();
+ await capacityPanel.waitFor({state: 'hidden'});
+ assert.equal(await card.locator('[data-course-card-section="offerings"]').isVisible(), true);
+ await capacityToggle.check();
+ await capacityPanel.waitFor();
  const dragged = editor.locator('[data-layout-section="rankScope"]');
  const first = editor.locator('[data-layout-section="prerequisites"]');
  const handle = await dragged.locator('.sfu-course-layout-handle').boundingBox();

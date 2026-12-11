@@ -140,7 +140,7 @@
 
   function normalizeCampus(value) {
     const text = cleanText(value);
-    if (!text || /^(?:all|campus|n\/?a|none|tba|unknown)$/i.test(text)) return "";
+    if (!text || /^(?:all(?: campuses)?|campus|location|n\/?a|none|tba|tbd|unknown|(?:campus )?unavailable|[-–—])$/i.test(text)) return "";
     if (/burnaby/i.test(text)) return "Burnaby";
     if (/surrey/i.test(text)) return "Surrey";
     if (/vancouver|harbour|downtown/i.test(text)) return "Vancouver";

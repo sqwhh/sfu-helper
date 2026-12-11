@@ -234,6 +234,8 @@ function isSfuHelperHtmlDocument() {
         openTimer: null,
         closeTimer: null,
         currentCourseCode: null,
+        currentTerm: null,
+        currentCampus: "",
         currentInstructorNames: [],
         ranking: null,
         requestId: 0,
@@ -6498,6 +6500,8 @@ ${highlightTitle}`
         if (courseHoverState.card) courseHoverState.card.hidden = true;
         courseHoverState.target = null;
         courseHoverState.currentCourseCode = null;
+        courseHoverState.currentTerm = null;
+        courseHoverState.currentCampus = "";
         courseHoverState.currentInstructorNames = [];
         courseHoverState.ranking = null;
     }
@@ -6533,8 +6537,15 @@ ${highlightTitle}`
         </div>`;
     }
 
+    function courseHoverTitle(courseCode) {
+        const term = courseHoverState.currentTerm;
+        return `<div class="sfu-course-hover-title">
+            <span>${escapeHtml(getDisplayCourseCode(courseCode))}</span>${term ? `
+            <span class="sfu-course-hover-term">${escapeHtml(term.label)}</span>` : ""}
+        </div>`;
+    }
+
     function renderCourseHoverLoading(card, courseCode) {
-        const pretty = getDisplayCourseCode(courseCode);
         const instructorCacheKey = `coursys-course-instructors-v21-unassigned-history:${normalizeCourseCode(courseCode)}`;
         const cachedInstructors = cacheGet(instructorCacheKey)?.instructors;
         const quickInstructors = Array.isArray(cachedInstructors) && cachedInstructors.length
@@ -6557,7 +6568,7 @@ ${highlightTitle}`
             <div class="sfu-course-hover-header">
                 <div class="sfu-course-hover-heading">
                     <div class="sfu-course-hover-kicker">Course ranking</div>
-                    <div class="sfu-course-hover-title">${escapeHtml(pretty)}</div>
+                    ${courseHoverTitle(courseCode)}
                 </div>
                 <button type="button" class="sfu-course-hover-close" data-sfu-course-card-close aria-label="Close course ranking">×</button>
             </div>
@@ -6733,13 +6744,18 @@ ${highlightTitle}`
             term = insights?.parseTerm(cells[getColumnIndexByHeaderText(["semester", "term"])]?.textContent || "");
             campus = cells[getColumnIndexByHeaderText(["campus", "location"])]?.textContent || "";
         }
-        if (target?.closest?.(".course_box")) {
-            term = insights?.parseTerm(document.querySelector(".active-term-label")?.textContent || "");
-            const box = target.closest(".course_box");
-            // Read section details only, never the global campus filter.
-            const campusNode = target.closest("td")?.querySelector('[title^="Campus"], [title^="Location"]')
-                || box.querySelector('[title^="Campus"], [title^="Location"]');
-            campus = campusNode?.getAttribute("title") || campusNode?.textContent || "";
+        const box = target?.closest?.(".course_box");
+        if (box) {
+            const label = document.querySelector(".active-term-label") || document.querySelector(".term_label");
+            term = insights?.parseTerm(label?.textContent || "");
+            const selector = '[title^="Campus" i], [title^="Location" i]';
+            const readCampuses = root => unique(Array.from(root?.querySelectorAll(selector) || [], node => {
+                const title = node.getAttribute("title").replace(/^(?:campus|location)\b\s*:?\s*/i, "");
+                return insights?.normalizeCampus(title || node.textContent);
+            }).filter(Boolean));
+            const local = readCampuses(target.closest("tr, .selection_row"));
+            const candidates = local.length ? local : readCampuses(box);
+            campus = candidates.length === 1 ? candidates[0] : "";
         }
         return { term: term?.season ? term : null, campus: insights?.normalizeCampus(campus) || "" };
     }
@@ -7223,6 +7239,122 @@ CourSys history: ${teachingText}${currentLabel}`;
         return "other";
     }
 
+    function collectCourseCapacity(rows) {
+        const insights = window.SFUCourseInsights;
+        const sections = new Map();
+        for (const row of rows) {
+            const [semester, course, , enrollment, , campusValue] = getArrayishValues(row);
+            const term = insights.parseTerm(textFromHtmlish(semester));
+            if (!term?.season) continue;
+            const campus = insights.normalizeCampus(textFromHtmlish(campusValue));
+            const section = textFromHtmlish(course);
+            const match = textFromHtmlish(enrollment).match(/^\s*[\d,]+\s*\/\s*(\d+(?:,\d{3})*)(?:\s*\(\+\s*[\d,]+\))?\s*$/);
+            const capacity = match ? Number(match[1].replaceAll(",", "")) : null;
+            const key = JSON.stringify([term.id, campus, section]);
+            if (sections.get(key)?.capacity != null) continue;
+            sections.set(key, { term, section, campus, capacity: Number.isSafeInteger(capacity) ? capacity : null });
+        }
+        return [...sections.values()];
+    }
+
+    function summarizeCourseCapacity(sections, campus, currentTerm) {
+        const terms = new Map();
+        for (const section of sections) {
+            if (campus && section.campus !== campus) continue;
+            const { term, capacity } = section;
+            if (!terms.has(term.id)) terms.set(term.id, {
+                ...term, scheduled: term.sortValue > currentTerm.sortValue, total: 0, recorded: 0, sections: []
+            });
+            const summary = terms.get(term.id);
+            summary.sections.push(section);
+            if (capacity == null) continue;
+            summary.total += capacity;
+            summary.recorded += 1;
+        }
+        return [...terms.values()].sort((a, b) => a.sortValue - b.sortValue);
+    }
+
+    function createCourseCapacityPanel(courseCode, initialCampus) {
+        const panel = document.createElement("section");
+        panel.className = "sfu-course-teaching-terms sfu-course-capacity";
+        panel.setAttribute("aria-label", "Seat capacity by semester");
+        panel.innerHTML = `
+            <div class="sfu-course-capacity-heading">
+                <div class="sfu-course-insight-heading"><strong>Seat capacity by semester</strong><span class="sfu-course-insight-source">CourSys</span></div>
+                <select aria-label="Campus for seat capacity" hidden></select>
+            </div>
+            <div class="sfu-course-capacity-body"><div class="sfu-course-hover-empty" role="status">Loading seat capacity…</div></div>`;
+        const body = panel.querySelector(".sfu-course-capacity-body");
+        const parts = getCourseSubjectAndNumber(courseCode);
+        if (!parts) {
+            body.textContent = "No recorded seat capacity.";
+            return panel;
+        }
+        fetchCoursysCourseRowsFromUrl(makeCoursysExactAllCourseDataUrl(parts), courseCode, { timeoutMs: 12000 }).then(scan => {
+            if (!panel.isConnected) return;
+            const sections = collectCourseCapacity(scan.rows);
+            if (!sections.length) {
+                body.firstElementChild.textContent = "No recorded seat capacity.";
+                return;
+            }
+            const filter = panel.querySelector("select");
+            const campuses = unique([initialCampus, ...sections.map(section => section.campus)].filter(Boolean)).sort();
+            filter.replaceChildren(new Option("All campuses", ""), ...campuses.map(campus => new Option(campus, campus)));
+            filter.value = initialCampus;
+            filter.hidden = !campuses.length;
+            const currentTerm = window.SFUCourseInsights.currentAcademicTerm();
+            const allTerms = summarizeCourseCapacity(sections, "", currentTerm);
+            // Keep one scale across campus filters so seat totals are comparable.
+            const maxValue = Math.max(100, Math.ceil(Math.max(...allTerms.map(term => term.total)) / 100) * 100);
+            const partial = !scan.trustedFull || scan.rawRows < scan.recordsFiltered;
+            function render() {
+                const previous = readSemesterChartState(body);
+                const filtered = filter.value ? summarizeCourseCapacity(sections, filter.value, currentTerm) : allTerms;
+                if (!filtered.length) {
+                    body.innerHTML = '<div class="sfu-course-hover-empty">No sections recorded for this campus.</div>';
+                    return;
+                }
+                const terms = filtered.map(term => ({
+                    ...term,
+                    points: term.recorded ? [term.total] : [],
+                    lineValue: term.recorded ? term.total : null,
+                    valueLabel: term.recorded ? `${term.total.toLocaleString("en-CA")} seats` : "Capacity unavailable"
+                }));
+                body.innerHTML = `<div class="sfu-cd-distribution-head"><strong>Total seats</strong><span>Recorded section limits${partial ? " · Partial history" : ""}</span></div>`;
+                renderSemesterChart(body, terms, {
+                    label: "Seat capacity by CourSys semester",
+                    description: "The line shows the sum of recorded section limits for the selected campus filter.",
+                    maxValue,
+                    previous,
+                    renderDetail: renderCourseCapacityDetail
+                });
+            }
+            filter.addEventListener("change", render);
+            render();
+            const { target, card } = courseHoverState;
+            if (!card?.hidden && card?.contains(panel) && !panel.closest("[hidden]")) positionCourseHoverCard(target, card);
+        }).catch(() => {
+            if (panel.isConnected) body.textContent = "Seat capacity is unavailable.";
+        });
+        return panel;
+    }
+
+    function renderCourseCapacityDetail(detail, term) {
+        const count = `${term.sections.length} section${term.sections.length === 1 ? "" : "s"}`;
+        const coverage = term.recorded === term.sections.length ? count : `${term.recorded} of ${count} with capacity`;
+        detail.insertAdjacentHTML("beforeend", `<div class="sfu-course-capacity-total">${escapeHtml(term.valueLabel)} · ${escapeHtml(coverage)}</div>
+            <div role="list" aria-label="Sections in ${escapeHtmlAttribute(term.label)}">
+                ${term.sections.map(({ section, campus, capacity }) => `
+                    <div class="sfu-course-hover-prof-row sfu-course-capacity-row" role="listitem">
+                        <span class="sfu-course-hover-score">${capacity == null ? "—" : capacity.toLocaleString("en-CA")}</span>
+                        <span class="sfu-course-hover-prof-info">
+                            <strong class="sfu-course-hover-prof-name">${escapeHtml(section || "Course section")}</strong>
+                            <span class="sfu-course-hover-prof-meta">${escapeHtml(campus || "Campus unavailable")} · ${capacity == null ? "Capacity unavailable" : "Seat capacity"}</span>
+                        </span>
+                    </div>`).join("")}
+            </div>`);
+    }
+
     function renderCourseTeachingTerms(card, professors, courseCode) {
         const parts = getCourseSubjectAndNumber(courseCode);
         function offeringLink(term) {
@@ -7509,6 +7641,7 @@ CourSys history: ${teachingText}${currentLabel}`;
         rankScope: "Rank professors by",
         rankings: "Professor rankings and risks",
         offerings: "Course offering history",
+        capacity: "Seat capacity by semester",
         teachingScores: "Instructor scores by semester",
         coursediggers: "CourseDiggers",
         teachers: "Historical teachers"
@@ -7521,6 +7654,8 @@ CourSys history: ${teachingText}${currentLabel}`;
         const order = savedOrder.map(id => id === "forecast" && !savedOrder.includes("current") ? "current" : id);
         const rankingsIndex = order.indexOf("rankings");
         if (rankingsIndex !== -1 && !order.includes("rankScope")) order.splice(rankingsIndex, 0, "rankScope");
+        const offeringsIndex = order.indexOf("offerings");
+        if (offeringsIndex !== -1 && !order.includes("capacity")) order.splice(offeringsIndex + 1, 0, "capacity");
         const hidden = savedHidden.filter(id => ids.includes(id) &&
             (id !== "current" || !savedOrder.includes("forecast") || savedHidden.includes("forecast")));
         return { order: [...new Set([...order.filter(id => ids.includes(id)), ...ids])], hidden: [...new Set(hidden)] };
@@ -7537,11 +7672,11 @@ CourSys history: ${teachingText}${currentLabel}`;
 
     async function courseSectionPng(section, label) {
         const card = section.closest("#sfu-course-hover-card");
-        const course = card.querySelector(".sfu-course-hover-title").textContent.trim();
+        const course = getDisplayCourseCode(courseHoverState.currentCourseCode);
         const row = courseHoverState.target?.closest("tr, .course_box");
         const code = course.replace(/\s/g, "").replace(/(\D)(\d)/, "$1\\s*$2");
         const offering = row?.innerText.match(new RegExp(code + "\\s+([A-Z]\\d{3})\\b", "i"))?.[1];
-        const { term } = getCourseRankingSectionContext(courseHoverState.target);
+        const term = courseHoverState.currentTerm;
         const semester = term?.label || section.querySelector(".sfu-teaching-score-detail > strong")?.textContent;
         const title = [course, offering, semester].filter(Boolean).join("  ·  ");
         const width = section.offsetWidth;
@@ -7562,6 +7697,7 @@ CourSys history: ${teachingText}${currentLabel}`;
             if (source !== section && (parent.scrollLeft || parent.scrollTop)) {
                 copy.style.translate = `-${parent.scrollLeft}px -${parent.scrollTop}px`;
             }
+            if (source instanceof HTMLOptionElement) copy.toggleAttribute("selected", source.selected);
             copy.removeAttribute("href");
             copy.removeAttribute("src");
         });
@@ -7947,7 +8083,11 @@ CourSys history: ${teachingText}${currentLabel}`;
         const insights = window.SFUCourseInsights;
         if (!insights) return;
         const currentTerm = insights.currentAcademicTerm();
+        const selectedCourseTerm = courseHoverState.currentTerm;
         const byTerm = new Map();
+        if (selectedCourseTerm) byTerm.set(selectedCourseTerm.id, {
+            ...selectedCourseTerm, scheduled: selectedCourseTerm.sortValue > currentTerm.sortValue, instructors: []
+        });
         for (const professor of [...professors, ...(ranking?.unassignedHistory || [])]) {
             const terms = [...(professor.terms || []), ...(professor.offeringHistory || []).map(offering => offering.term)];
             const seen = new Set();
@@ -7963,16 +8103,17 @@ CourSys history: ${teachingText}${currentLabel}`;
                 }
             }
         }
-        const terms = [...byTerm.values()].sort((a, b) => a.sortValue - b.sortValue).map((term, index) => ({
-            ...term,
-            column: index + 1,
-            shortLabel: `${term.label.slice(0, 2)} ${String(term.year).slice(-2)}`,
-            scores: term.instructors.filter(hasCourseProfessorScore).map(item => Number(item.score))
-        }));
-        const previous = section.querySelector('.sfu-teaching-score-term[aria-pressed="true"]')?.dataset.term;
-        const previousScroll = section.querySelector(".sfu-teaching-score-scroll")?.scrollLeft;
-        const previousView = section.querySelector(".sfu-teaching-score-chart")?.dataset.view;
-        const fitAll = previousView ? previousView === "fit" : terms.length <= 3;
+        const terms = [...byTerm.values()].sort((a, b) => a.sortValue - b.sortValue).map(term => {
+            const scores = term.instructors.filter(hasCourseProfessorScore).map(item => Number(item.score));
+            const points = [...new Set(scores)];
+            return {
+                ...term,
+                points,
+                lineValue: scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null,
+                valueLabel: points.length ? points.map(score => `${score}/100`).join(", ") : "No score"
+            };
+        });
+        const previous = readSemesterChartState(section);
         const panel = document.createElement("section");
         panel.className = "sfu-course-teaching-terms sfu-course-teaching-scores";
         panel.setAttribute("aria-label", "Instructor scores by semester");
@@ -7989,31 +8130,65 @@ CourSys history: ${teachingText}${currentLabel}`;
             return;
         }
 
-        const selected = terms.find(term => term.id === previous) || terms.findLast(term => !term.scheduled) || terms.at(-1);
-        const fitLabels = terms.length <= 3 ? terms : [terms[0], terms.at(-1)];
-        const linePoints = terms.filter(term => term.scores.length).map(term => ({
-            x: term.column - 0.5,
-            y: 100 - term.scores.reduce((sum, score) => sum + score, 0) / term.scores.length
-        }));
-        const linePath = linePoints.map(({ x, y }, index) => {
-            if (!index) return `M ${x} ${y}`;
-            const previousPoint = linePoints[index - 1];
-            // Horizontal tangents make the joins smooth and keep the curve between adjacent averages.
-            const midpoint = (previousPoint.x + x) / 2;
-            return `C ${midpoint} ${previousPoint.y} ${midpoint} ${y} ${x} ${y}`;
-        }).join(" ");
         panel.insertAdjacentHTML("beforeend", `
             <div class="sfu-cd-distribution-head">
                 <strong>Score / 100</strong>
                 <span>${ranking?.rankingScope === "course" ? "Course score where available" : "Overall score"}${ranking?.fullData ? "" : " · Partial history"}</span>
-            </div>
+            </div>`);
+        renderSemesterChart(panel, terms, {
+            label: "Instructor scores by CourSys semester",
+            description: "The line shows the average instructor score in each semester with scores.",
+            previous,
+            renderDetail(detail, term) {
+                if (term.instructors.length) {
+                    detail.append(...term.instructors.map(item => createCourseHoverProfessorRow(item, 0, "Semester")));
+                } else {
+                    detail.insertAdjacentHTML("beforeend", '<div class="sfu-course-hover-empty">Instructor not recorded</div>');
+                }
+            }
+        });
+    }
+
+    function readSemesterChartState(panel) {
+        return {
+            term: panel.querySelector('.sfu-teaching-score-term[aria-pressed="true"]')?.dataset.term,
+            scrollLeft: panel.querySelector(".sfu-teaching-score-scroll")?.scrollLeft,
+            view: panel.querySelector(".sfu-teaching-score-chart")?.dataset.view
+        };
+    }
+
+    function renderSemesterChart(panel, semesterData, { label, description, previous, maxValue = 100, renderDetail }) {
+        const terms = semesterData.map((term, index) => ({
+            ...term,
+            column: index + 1,
+            shortLabel: `${term.label.slice(0, 2)} ${String(term.year).slice(-2)}`
+        }));
+        const fitAll = previous.view ? previous.view === "fit" : terms.length <= 3;
+        const selected = terms.find(term => term.id === previous.term)
+            || terms.find(term => term.id === courseHoverState.currentTerm?.id)
+            || terms.findLast(term => !term.scheduled)
+            || terms.at(-1);
+        const fitLabels = terms.length <= 3 ? terms : [terms[0], terms.at(-1)];
+        const percent = value => 100 * value / maxValue;
+        const linePoints = terms.filter(term => term.lineValue != null).map(term => ({
+            x: term.column - 0.5,
+            y: 100 - percent(term.lineValue)
+        }));
+        const linePath = linePoints.map(({ x, y }, index) => {
+            if (!index) return `M ${x} ${y}`;
+            const previousPoint = linePoints[index - 1];
+            // Horizontal tangents keep the curve between adjacent values.
+            const midpoint = (previousPoint.x + x) / 2;
+            return `C ${midpoint} ${previousPoint.y} ${midpoint} ${y} ${x} ${y}`;
+        }).join(" ");
+        panel.insertAdjacentHTML("beforeend", `
             <div class="sfu-course-hover-rank-switch sfu-teaching-score-view" role="group" aria-label="Chart view">
                 <button type="button" data-view="scroll">Scroll</button>
                 <button type="button" data-view="fit">Fit all</button>
             </div>
-            <div class="sfu-teaching-score-chart" role="group" aria-label="Instructor scores by CourSys semester"
-                aria-description="The line shows the average instructor score in each semester with scores.">
-                <div class="sfu-teaching-score-axis" aria-hidden="true"><span>100</span><span>50</span><span>0</span></div>
+            <div class="sfu-teaching-score-chart" role="group" aria-label="${escapeHtmlAttribute(label)}"
+                aria-description="${escapeHtmlAttribute(description)}">
+                <div class="sfu-teaching-score-axis" aria-hidden="true"><span>${maxValue.toLocaleString("en-CA")}</span><span>${(maxValue / 2).toLocaleString("en-CA")}</span><span>0</span></div>
                 <div class="sfu-teaching-score-scroll">
                     <div class="sfu-teaching-score-plot" style="--terms: ${terms.length}">
                         ${linePoints.length > 1 ? `<svg class="sfu-teaching-score-line" viewBox="0 0 ${terms.length} 100" preserveAspectRatio="none" aria-hidden="true">
@@ -8021,11 +8196,10 @@ CourSys history: ${teachingText}${currentLabel}`;
                                 vector-effect="non-scaling-stroke" stroke-linecap="round"/>
                         </svg>` : ""}
                         ${terms.map(term => {
-                            const scores = [...new Set(term.scores)];
-                            const label = `${term.label}${term.scheduled ? " · Scheduled" : ""} · ${scores.length ? scores.map(score => `${score}/100`).join(", ") : "No score"}`;
+                            const termLabel = `${term.label}${term.scheduled ? " · Scheduled" : ""} · ${term.valueLabel}`;
                             return `<button type="button" class="sfu-teaching-score-term" data-term="${term.id}"
-                                style="grid-column: ${term.column}" aria-label="${escapeHtmlAttribute(label)}" aria-pressed="false">
-                                ${scores.map(score => `<span class="sfu-teaching-score-dot" aria-hidden="true" style="bottom: ${score}%"></span>`).join("")}
+                                style="grid-column: ${term.column}" aria-label="${escapeHtmlAttribute(termLabel)}" aria-pressed="false">
+                                ${term.points.map(value => `<span class="sfu-teaching-score-dot" aria-hidden="true" style="bottom: ${percent(value)}%"></span>`).join("")}
                                 <span class="sfu-teaching-score-label" aria-hidden="true">${escapeHtml(term.shortLabel)}</span>
                             </button>`;
                         }).join("")}
@@ -8048,11 +8222,7 @@ CourSys history: ${teachingText}${currentLabel}`;
             plot.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
             button.setAttribute("aria-pressed", "true");
             detail.innerHTML = `<strong>${escapeHtml(term.label)}${term.scheduled ? " · Scheduled" : ""}</strong>`;
-            if (term.instructors.length) {
-                detail.append(...term.instructors.map(item => createCourseHoverProfessorRow(item, 0, "Semester")));
-            } else {
-                detail.insertAdjacentHTML("beforeend", '<div class="sfu-course-hover-empty">Instructor not recorded</div>');
-            }
+            renderDetail(detail, term);
         }
         function setView(view) {
             chart.dataset.view = view;
@@ -8062,24 +8232,27 @@ CourSys history: ${teachingText}${currentLabel}`;
                 button.setAttribute("aria-pressed", String(active));
             });
         }
+        function centerSelectedTerm() {
+            const activeTerm = plot.querySelector('[aria-pressed="true"]');
+            scroll.scrollLeft = activeTerm.offsetLeft + (activeTerm.offsetWidth - scroll.clientWidth) / 2;
+        }
         views.addEventListener("click", event => {
             const button = event.target.closest("button");
             if (!button || button.dataset.view === chart.dataset.view) return;
             setView(button.dataset.view);
-            if (button.dataset.view === "scroll") {
-                const activeTerm = plot.querySelector('[aria-pressed="true"]');
-                scroll.scrollLeft = activeTerm.offsetLeft + (activeTerm.offsetWidth - scroll.clientWidth) / 2;
-            }
+            if (button.dataset.view === "scroll") centerSelectedTerm();
         });
         plot.addEventListener("click", event => {
             const button = event.target.closest(".sfu-teaching-score-term");
-            if (button) select(byTerm.get(button.dataset.term), button);
+            if (button) select(terms.find(term => term.id === button.dataset.term), button);
         });
         setView(fitAll ? "fit" : "scroll");
         select(selected, plot.querySelector(`[data-term="${selected.id}"]`));
         if (!fitAll) {
             window.requestAnimationFrame(() => {
-                if (chart.dataset.view === "scroll") scroll.scrollLeft = previousScroll ?? scroll.scrollWidth;
+                if (chart.dataset.view !== "scroll") return;
+                if (previous.scrollLeft == null || selected.id !== previous.term) centerSelectedTerm();
+                else scroll.scrollLeft = previous.scrollLeft;
             });
         }
     }
@@ -8114,7 +8287,7 @@ CourSys history: ${teachingText}${currentLabel}`;
             header.innerHTML = `
                 <div class="sfu-course-hover-heading">
                     <div class="sfu-course-hover-kicker">Course ranking</div>
-                    <div class="sfu-course-hover-title">${escapeHtml(pretty)}</div>
+                    ${courseHoverTitle(courseCode)}
                 </div>
                 <div class="sfu-course-hover-actions">
                     <div class="sfu-course-hover-count" aria-label="${escapeHtml(professors.length || 0)} unique instructors found" title="${escapeHtml(professors.length || 0)} unique instructors found in CourSys history for this course.">
@@ -8216,6 +8389,10 @@ CourSys history: ${teachingText}${currentLabel}`;
         const offerings = section("offerings");
         offerings.replaceChildren();
         renderCourseTeachingTerms(offerings, [...professors, ...(ranking?.unassignedHistory || [])], normalized);
+        const capacity = section("capacity");
+        if (!capacity.firstElementChild) {
+            capacity.appendChild(createCourseCapacityPanel(normalized, courseHoverState.currentCampus));
+        }
         renderCourseTeachingScores(section("teachingScores"), professors, ranking);
 
         if (!professors.length) {
@@ -8336,6 +8513,9 @@ CourSys history: ${teachingText}${currentLabel}`;
         courseHoverState.requestId = requestId;
         courseHoverState.target = target;
         courseHoverState.currentCourseCode = normalized;
+        const { term, campus } = getCourseRankingSectionContext(target);
+        courseHoverState.currentTerm = term;
+        courseHoverState.currentCampus = campus;
         courseHoverState.currentInstructorNames = getCourseRankingCurrentInstructorNames(target, normalized);
         courseHoverState.ranking = null;
         const loading = renderCourseHoverLoading(card, normalized);
@@ -8370,7 +8550,7 @@ CourSys history: ${teachingText}${currentLabel}`;
                 <div class="sfu-course-hover-header">
                     <div class="sfu-course-hover-heading">
                         <div class="sfu-course-hover-kicker">Course ranking</div>
-                        <div class="sfu-course-hover-title">${escapeHtml(getDisplayCourseCode(normalized))}</div>
+                        ${courseHoverTitle(normalized)}
                     </div>
                     <button type="button" class="sfu-course-hover-close" data-sfu-course-card-close aria-label="Close course ranking">×</button>
                 </div>
@@ -12815,11 +12995,23 @@ CourSys history: ${teachingText}${currentLabel}`;
             }
 
             #sfu-course-hover-card .sfu-course-hover-title {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: baseline;
+                gap: 3px 8px;
                 color: var(--sfu-course-card-text);
                 font-size: 18px;
                 font-weight: 950;
                 letter-spacing: -0.04em;
                 line-height: 1.05;
+            }
+
+            #sfu-course-hover-card .sfu-course-hover-term {
+                color: var(--sfu-course-card-muted);
+                font-size: 0.75em;
+                font-weight: 650;
+                letter-spacing: normal;
+                white-space: nowrap;
             }
 
             #sfu-course-hover-card .sfu-course-hover-subtitle {
