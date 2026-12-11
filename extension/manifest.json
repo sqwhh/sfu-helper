@@ -282,7 +282,8 @@
     {
       "resources": [
         "vendor/darkreader.js",
-        "icons/icon48.png"
+        "icons/icon48.png",
+        "icons/rmp.png"
       ],
       "matches": [
         "https://sfu.ca/*",

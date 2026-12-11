@@ -1274,15 +1274,93 @@ html[data-sfu-helper-dark-reader="on"] .sfu-outline-loading :is(.sfu-outline-loa
   margin-bottom: 6px;
 }
 
-#sfu-course-hover-card .sfu-course-capacity-heading select {
-  max-width: 100%;
-  padding: 3px 6px;
+.sfu-course-capacity {
+  anchor-scope: --sfu-capacity-trigger;
+}
+
+#sfu-course-hover-card .sfu-capacity-trigger,
+.sfu-capacity-filters {
   border: 1px solid var(--sfu-course-card-border);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--sfu-course-card-strong);
   color: var(--sfu-course-card-text);
   font: inherit;
   font-size: 11px;
+}
+
+#sfu-course-hover-card .sfu-capacity-trigger {
+  anchor-name: --sfu-capacity-trigger;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.sfu-capacity-trigger:not([hidden]) {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.sfu-capacity-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sfu-capacity-choice::before,
+.sfu-capacity-filters label::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--series-color);
+}
+
+.sfu-capacity-trigger::after {
+  content: "▾";
+  margin-inline-start: 6px;
+}
+
+#sfu-course-hover-card .sfu-capacity-filters {
+  position: fixed;
+  position-anchor: --sfu-capacity-trigger;
+  inset: auto;
+  top: anchor(bottom);
+  right: anchor(right);
+  position-try-fallbacks: flip-block, flip-inline;
+  margin: 3px 0;
+  padding: 2px;
+  border-radius: 12px;
+  height: max-content;
+  min-width: 130px;
+  box-shadow: 0 4px 14px #0003;
+}
+
+#sfu-course-hover-card .sfu-capacity-filters label {
+  display: grid;
+  grid-template-columns: 7px 1fr 14px;
+  margin: 0;
+  line-height: 16px;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+#sfu-course-hover-card .sfu-capacity-filters label:is(:hover, :focus-within) {
+  background: color-mix(in srgb, var(--series-color) 14%, transparent);
+}
+
+#sfu-course-hover-card .sfu-capacity-filters input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  place-self: center;
+  position: static;
+  transform: none;
+  accent-color: var(--series-color);
 }
 
 #sfu-course-hover-card .sfu-course-capacity .sfu-teaching-score-chart {
@@ -1302,8 +1380,8 @@ html[data-sfu-helper-dark-reader="on"] .sfu-outline-loading :is(.sfu-outline-loa
   width: auto;
   min-width: 31px;
   padding-inline: 5px;
-  color: var(--sfu-course-card-accent);
-  background: var(--sfu-course-card-accent-soft);
+  color: var(--series-color);
+  background: color-mix(in srgb, var(--series-color) 14%, transparent);
   box-shadow: none;
 }
 

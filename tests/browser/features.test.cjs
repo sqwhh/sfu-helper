@@ -301,6 +301,8 @@ test('Course R plots instructor scores and filters seat capacity by CourSys camp
    ['Fall 2021', 'CMPT 379 D300', '30/60', 'Morgan Example', 'Surrey'],
    ['Fall 2021', 'CMPT 379 D400', '—', 'Morgan Example', 'Surrey'],
    ['Spring 2019', 'CMPT 379 D100', '70/80', 'Morgan Example', 'Burnaby'],
+   ['Spring 2019', 'CMPT 379 D500', '20/40', 'TBA', 'Vancouver'],
+   [nextSpring, 'CMPT 379 D500', '0/40', 'TBA', 'Vancouver'],
    [nextSpring, 'CMPT 379 D100', '0/100', 'TBA', 'Surrey']
   ].map(([term, course, enrollment, instructor, campus]) => [term, course, 'Course', enrollment, instructor, campus]);
   const send = chrome.runtime.sendMessage;
@@ -319,9 +321,9 @@ test('Course R plots instructor scores and filters seat capacity by CourSys camp
   .getByRole('region', {name: 'Seat capacity by semester'});
  const seats = capacity.getByRole('group', {name: 'Seat capacity by CourSys semester'});
  await seats.waitFor();
- const campus = capacity.getByRole('combobox', {name: 'Campus for seat capacity'});
- assert.deepEqual(await campus.locator('option').allTextContents(), ['All campuses', 'Burnaby', 'Surrey']);
- assert.equal(await campus.inputValue(), 'Burnaby');
+ const campus = name => capacity.getByRole('checkbox', {name, exact: true});
+ const chooseCampuses = capacity.getByRole('button', {name: /^Choose campuses/});
+ assert.equal(await campus('Burnaby').count(), 0);
  assert.equal(await seats.getByRole('button', {name: 'Spring 2019 · 80 seats', pressed: true}).count(), 1);
  await seats.getByRole('button', {name: 'Fall 2021 · 220 seats'}).press('Enter');
  const capacityDetail = capacity.locator('.sfu-teaching-score-detail');
@@ -329,14 +331,38 @@ test('Course R plots instructor scores and filters seat capacity by CourSys camp
  const sectionCards = capacityDetail.getByRole('listitem');
  assert.deepEqual(await sectionCards.locator('.sfu-course-hover-prof-name').allTextContents(), ['CMPT 379 D100', 'CMPT 379 D200']);
  assert.deepEqual(await sectionCards.locator('.sfu-course-hover-score').allTextContents(), ['100', '120']);
- await campus.selectOption('');
+ await chooseCampuses.click();
+ const menu = capacity.getByRole('group', {name: 'Campuses for seat capacity'});
+ const bounds = await menu.boundingBox();
+ const rows = await menu.locator('label').evaluateAll(labels => labels.map(label => {
+  const row = label.getBoundingClientRect();
+  const box = label.querySelector('input').getBoundingClientRect();
+  return {x: box.x, top: row.top, bottom: row.bottom, centerOffset: box.y + box.height / 2 - row.y - row.height / 2};
+ }));
+ assert.ok(rows.every(row => row.x === rows[0].x && Math.abs(row.centerOffset) < 1));
+ assert.ok(rows[0].top - bounds.y <= 4 && bounds.y + bounds.height - rows.at(-1).bottom <= 4);
+ assert.equal(await campus('Burnaby').isChecked(), true);
+ await campus('All campuses').check();
+ assert.equal(await seats.locator('svg path').count(), 2);
+ assert.deepEqual(await chooseCampuses.locator('span').allTextContents(), ['All campuses', 'Burnaby']);
+ assert.equal(await sectionCards.count(), 4);
+ assert.equal(await capacityDetail.getByRole('list').count(), 1);
+ assert.equal(await seats.getByRole('button', {name: 'Fall 2021 · All campuses: 280 seats, Burnaby: 220 seats', pressed: true}).count(), 1);
+ await campus('Vancouver').check();
+ const vancouverPath = await seats.locator('svg path').last().getAttribute('d');
+ assert.deepEqual(vancouverPath.match(/[MC]/g), ['M', 'M']);
+ await campus('Vancouver').uncheck();
+ await campus('Burnaby').uncheck();
  assert.equal(await seats.getByRole('button', {name: 'Fall 2021 · 280 seats', pressed: true}).count(), 1);
  assert.equal(await sectionCards.count(), 4);
- await campus.selectOption('Surrey');
+ await campus('Surrey').check();
+ await campus('All campuses').uncheck();
  assert.equal(await seats.getByRole('button', {name: 'Spring 2019 · 80 seats'}).count(), 0);
  assert.equal(await seats.getByRole('button', {name: 'Fall 2021 · 60 seats', pressed: true}).count(), 1);
  assert.match(await capacityDetail.innerText(), /60 seats · 1 of 2 sections with capacity/);
  assert.deepEqual(await sectionCards.locator('.sfu-course-hover-prof-meta').allTextContents(), ['Surrey · Seat capacity', 'Surrey · Capacity unavailable']);
+ await campus('All campuses').press('Escape');
+ assert.equal(await campus('All campuses').count(), 0);
  await seats.getByRole('button', {name: `${nextSpring} · Scheduled · 100 seats`}).click();
  assert.match(await capacityDetail.innerText(), /100 seats · 1 section/);
  const section = page.getByRole('region', {name: 'Instructor scores by semester'});
@@ -434,7 +460,8 @@ test('Course R plots instructor scores and filters seat capacity by CourSys camp
  await page.locator('#courses tbody tr td').last().evaluate(cell => { cell.textContent = '—'; });
  await page.locator('.sfu-course-r-pill').click();
  await seats.waitFor();
- assert.equal(await campus.inputValue(), '');
+ await chooseCampuses.click();
+ assert.equal(await campus('All campuses').isChecked(), true);
  assert.equal(await seats.getByRole('button', {name: 'Fall 2021 · 280 seats'}).count(), 1);
  assert.deepEqual(errors, []);
 });
