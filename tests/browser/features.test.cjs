@@ -254,6 +254,16 @@ test('Course R shows tags for assigned instructors inside and outside the histor
   const pending = Promise.withResolvers();
   const send = chrome.runtime.sendMessage;
   chrome.runtime.sendMessage = (message, callback) => {
+   if (message.operation === 'BatchTeacherHistoryQuery') {
+    const first = !message.variables.after0;
+    const reviews = first ? [
+     ['2025-09-01 00:00:00 +0000 UTC', 'CMPT379', 5, 'Great <examples>'],
+     ['2025-09-25', 'CMPT120', 3, 'Fast lectures&#10084;&#65039;yet clear &amp; helpful&amp;#10084;&amp;#65039;']
+    ] : [['2025-04-30', 'CMPT 379', 3], [null, 'CMPT120', 1]];
+    const edges = reviews.map(([date, course, helpfulRating, comment]) => ({node:{date, class:course, helpfulRating, comment}}));
+    const pageInfo = {hasNextPage:first, endCursor:first ? 'more' : null};
+    return Promise.resolve({status:200, responseText:JSON.stringify({data:{teacher0:{ratings:{edges, pageInfo}}}})});
+   }
    if (message.type === 'SFU_REVIEW_INSIGHTS' && message.professorId === '98765') {
     return Promise.resolve({professorId: '98765',
      courses: {'CMPT 379': {status: 'limited_evidence', analyzedReviewCount: 3, summary: 'Course feedback', characteristics: {feedbackQuality: {mentions: 0, displayScore: null}}}},
@@ -353,6 +363,28 @@ test('Course R shows tags for assigned instructors inside and outside the histor
   nodes.map(node => ({bottom: node.getBoundingClientRect().bottom, height: node.offsetHeight})));
  assert.ok(bars.every(bar => bar.bottom === bars[0].bottom));
  assert.ok(bars[4].height > bars[3].height && bars[3].height > bars[0].height);
+ const history = page.locator('.sfu-professor-history').first();
+ await history.locator('summary').click({timeout:3000});
+ const trend = history.getByRole('group',{name:'Professor ratings by semester'});
+ await trend.waitFor({timeout:5000});
+ const selected = history.locator('.sfu-teaching-score-detail');
+ assert.match(await selected.innerText(), /4.0\/5 · 2 reviews · \+1.0 vs Spring 2025/);
+ const comments = selected.getByRole('listitem');
+ assert.deepEqual(await comments.locator('p').allTextContents(), ['Fast lectures ❤️ yet clear & helpful ❤️', 'Great <examples>']);
+ assert.deepEqual(await comments.first().locator('.sfu-review-meta > *').allTextContents(), ['CMPT 120','3/5','Sep 25, 2025']);
+ assert.equal(await comments.first().locator('time').getAttribute('datetime'), '2025-09-25');
+ assert.equal(await comments.locator('p *').count(), 0);
+ assert.match(await history.innerText(), /Partial history/);
+ await trend.getByRole('button',{name:/Spring 2025/}).click();
+ assert.match(await selected.innerText(), /3.0\/5 · 1 review/);
+ assert.deepEqual(await comments.locator('p').allTextContents(), ['No written comment.']);
+ await history.getByRole('button',{name:'CMPT 379'}).click();
+ assert.deepEqual(await comments.locator('p').allTextContents(), ['Great <examples>']);
+ assert.match(await selected.innerText(), /5.0\/5 · 1 review · \+2.0 vs Spring 2025/);
+ assert.doesNotMatch(await history.innerText(), /Partial history/);
+ await page.setViewportSize({width:320,height:900});
+ assert.ok(await history.evaluate(node => node.scrollWidth <= node.clientWidth));
+ await page.setViewportSize({width:1366,height:900});
  await page.evaluate(() => releaseProfile());
  await current.nth(1).locator('.sfu-rmp-top-tag').waitFor({timeout: 5000});
  assert.equal(await loading.count(), 0);
@@ -386,8 +418,9 @@ test('Course R plots instructor scores and filters seat capacity by CourSys camp
    ['Fall 2021', 'CMPT 379 D400', '—', 'Morgan Example', 'Surrey'],
    ['Spring 2019', 'CMPT 379 D100', '70/80', 'Morgan Example', 'Burnaby'],
    ['Spring 2019', 'CMPT 379 D500', '20/40', 'TBA', 'Vancouver'],
-   [nextSpring, 'CMPT 379 D500', '0/40', 'TBA', 'Vancouver'],
-   [nextSpring, 'CMPT 379 D100', '0/100', 'TBA', 'Surrey']
+   [nextSpring, 'CMPT 379 D500', '40/40 (+3)', 'TBA', 'Vancouver'],
+   [nextSpring, 'CMPT 379 D500', '40/40 (+3)', 'TBA', 'Vancouver'],
+   [nextSpring, 'CMPT 379 D100', '<strong>100/100</strong> (+7)', 'TBA', 'Surrey']
   ].map(([term, course, enrollment, instructor, campus]) => [term, course, 'Course', enrollment, instructor, campus]);
   const send = chrome.runtime.sendMessage;
   chrome.runtime.sendMessage = (message, callback) => {
@@ -405,6 +438,10 @@ test('Course R plots instructor scores and filters seat capacity by CourSys camp
   .getByRole('region', {name: 'Seat capacity by semester'});
  const seats = capacity.getByRole('group', {name: 'Seat capacity by CourSys semester'});
  await seats.waitFor();
+ const next = page.locator('a.sfu-course-next-offered');
+ assert.equal(await next.locator('.sfu-course-waitlist').innerText({timeout: 3000}), '10 waitlisted');
+ assert.equal(await next.locator('.sfu-course-waitlist svg').isVisible(), true);
+ assert.match(await next.getAttribute('aria-label'), /10 waitlisted/);
  const campus = name => capacity.getByRole('checkbox', {name, exact: true});
  const chooseCampuses = capacity.getByRole('button', {name: /^Choose campuses/});
  assert.equal(await campus('Burnaby').count(), 0);
@@ -1162,7 +1199,7 @@ test('Course R adds the displayed course to a future semester in Course Planner'
  await page.exposeFunction('plannerMessage',message=>backend.send(message));
  await page.evaluate(()=>{
   const send=chrome.runtime.sendMessage;
-  chrome.runtime.sendMessage=(message,cb)=>['SFU_STORAGE_GET','SFU_PLAN_COURSE'].includes(message.type)
+  chrome.runtime.sendMessage=(message,cb)=>['SFU_STORAGE_GET','SFU_PLAN_COURSE','SFU_WATCH_COURSE'].includes(message.type)
    ? plannerMessage(message) : send(message,cb);
  });
  await page.addStyleTag({path:path.join(ROOT,'course-insights.css')});
@@ -1170,6 +1207,12 @@ test('Course R adds the displayed course to a future semester in Course Planner'
  await page.locator('.sfu-course-r-pill').click();
  const panel=page.locator('[data-course-card-section="planner"]');
  await panel.waitFor();
+ const watch=panel.getByRole('button',{name:'Save CMPT 379 to Course Watchlist'});
+ await watch.click();
+ const unwatch=panel.getByRole('button',{name:'Remove CMPT 379 from Course Watchlist'});
+ await unwatch.waitFor();
+ assert.equal(await unwatch.getAttribute('aria-pressed'),'true');
+ assert.ok(!(await read()).data[key].takenCourses.includes('CMPT379'));
  const rows=panel.locator('.sfu-plan-row');
  assert.equal(await rows.count(),3);
  assert.ok(await rows.evaluateAll(nodes=>{
@@ -1189,6 +1232,27 @@ test('Course R adds the displayed course to a future semester in Course Planner'
  assert.ok(await panel.evaluate(node=>node.scrollWidth<=node.clientWidth));
  const planner=await mockPage(browser,'taken-courses.html',{[key]:stored});
  t.after(()=>planner.page.close());
+ await planner.page.exposeFunction('watchMessage',message=>backend.send(message,extensionSender));
+ await planner.page.evaluate(()=>{
+  const send=chrome.runtime.sendMessage;
+  chrome.runtime.sendMessage=(message,cb)=>['SFU_STORAGE_GET','SFU_WATCH_COURSE'].includes(message.type)
+   ? watchMessage(message) : send(message,cb);
+ });
+ planner.page.setDefaultTimeout(4000);
+ const list=planner.page.getByRole('region',{name:/Course Watchlist/});
+ await list.getByRole('link',{name:/CMPT 379/}).waitFor();
+ const input=list.getByRole('textbox').or(list.getByRole('combobox'));
+ await input.fill('math154');
+ await input.press('Enter');
+ const math=list.getByRole('link',{name:/MATH 154/});
+ assert.match(await math.getAttribute('href'),/subject=MATH&number=154/);
+ await input.fill('MATH 154');
+ await list.getByRole('button',{name:'Save course'}).click();
+ assert.match(await list.getByRole('status').innerText(),/already/);
+ await list.getByRole('button',{name:/Remove CMPT 379/}).click();
+ await list.getByRole('link',{name:/CMPT 379/}).waitFor({state:'hidden'});
+ assert.deepEqual(Array.from((await read()).data[key].courseWatchlist),['MATH154']);
+ assert.ok(!(await read()).data[key].takenCourses.includes('MATH154'));
  const row=planner.page.locator('.course-record-row[data-course="CMPT379"]');
  assert.equal(await row.locator('.status-input').inputValue({timeout:4000}),'Planned');
  await remove.click();

@@ -1910,3 +1910,55 @@ a:focus-visible {
 #grade-options-list [aria-selected="true"] { color: var(--accent); font-weight: 700; }
 #grade-options-list .active { background: var(--accent-soft); }
 #grade-options-list [role="option"]:hover { background: var(--control); }
+
+.panel.watchlist {
+  display: grid;
+  grid-template-columns: 1fr minmax(310px, 36%);
+  margin-top: 16px;
+  scroll-margin-top: 84px;
+}
+#watchlist-heading, #watchlist-form, #watchlist-courses {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#watchlist-heading svg, #watchlist-count { color: var(--accent); }
+#watchlist-count {
+  padding: 3px 8px;
+  border-radius: 20px;
+  background: var(--accent-soft);
+  font-size: 12px;
+}
+#watchlist-code { min-width: 0; }
+#watchlist-form button { white-space: nowrap; }
+#watchlist-status, #watchlist-courses { grid-column: 1 / -1; }
+#watchlist-courses { list-style: none; flex-wrap: wrap; margin: 0; padding: 0; }
+#watchlist-courses:empty, #watchlist-status:empty { display: none; }
+#watchlist-courses li {
+  display: flex;
+  align-items: center;
+  background: var(--panel-strong);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+#watchlist-courses a {
+  padding: 9px 6px 9px 12px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  text-decoration: none;
+}
+#watchlist-courses a:hover { text-decoration: underline; }
+#watchlist-courses button {
+  min-height: 32px;
+  width: 32px;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+  font-weight: 500;
+}
+#watchlist-courses button:hover { background: var(--accent-soft); color: var(--accent); }
+@media (max-width: 740px) {
+  .panel.watchlist { grid-template-columns: minmax(0, 1fr); }
+}

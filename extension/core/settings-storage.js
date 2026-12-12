@@ -7,7 +7,7 @@ globalThis.SFUSettingsStorage ||= (() => {
   const revision = prefix + "academic-revision";
   const appearanceKey = prefix + "appearance-v1";
   const academicFields = new Set([
-    "takenCourses", "takenCoursesStartTerm", "takenCourseSemesters", "takenCourseCreditCatalog",
+    "courseWatchlist", "takenCourses", "takenCoursesStartTerm", "takenCourseSemesters", "takenCourseCreditCatalog",
     "takenCourseDetails", "courseCreditCatalog", "earnedCredits", "studentYearLevel"
   ]);
   const protectedKeys = new Set(["academic-requirements", "course-history-open-request", "course-details", "wqb-course-data", "program-progress-preferences"]
@@ -102,6 +102,11 @@ globalThis.SFUSettingsStorage ||= (() => {
     revisionSnapshot = response.revision;
   }
 
+  async function setCourseWatched(course, watched) {
+    await send({ type: "SFU_WATCH_COURSE", course, remove: !watched });
+    return read();
+  }
+
   function watch(callback, readSettings = read) {
     let version = 0;
     chrome.storage.onChanged.addListener((changes, area) => {
@@ -126,5 +131,5 @@ globalThis.SFUSettingsStorage ||= (() => {
     if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
   }
 
-  return { plannerTerm, upcomingTerms, coursesToHide, key, revision, appearanceKey, appearance, academicFields, protectedKeys, get, set, remove, read, readTakenCodes, watch, migrateOrigin };
+  return { setCourseWatched, plannerTerm, upcomingTerms, coursesToHide, key, revision, appearanceKey, appearance, academicFields, protectedKeys, get, set, remove, read, readTakenCodes, watch, migrateOrigin };
 })();

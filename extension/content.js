@@ -83,6 +83,7 @@ function isSfuHelperHtmlDocument() {
         takenCoursesHideEnabled: true, // Hide CourSys rows for courses the user already took
         takenCourses: [],             // Compact normalized course codes such as CMPT225
         takenCoursesStartTerm: "",    // Starting term used by the internal Taken courses manager
+        courseWatchlist: [],
         takenCourseSemesters: [],      // Semester grouped taken courses for the internal manager
         takenCourseCreditCatalog: {},  // Course -> credits database, populated by imports and optional built-in data
         theme: "auto",               // "auto", "light", or "dark"
@@ -534,6 +535,7 @@ function isSfuHelperHtmlDocument() {
             courSysSubjectSearchEnabled: normalizeBoolean(merged.courSysSubjectSearchEnabled, DEFAULT_SETTINGS.courSysSubjectSearchEnabled),
             takenCoursesHideEnabled: normalizeBoolean(merged.takenCoursesHideEnabled, DEFAULT_SETTINGS.takenCoursesHideEnabled),
             sfuDarkModeEnabled: normalizeBoolean(merged.sfuDarkModeEnabled, DEFAULT_SETTINGS.sfuDarkModeEnabled),
+            courseWatchlist: normalizeCourseListForSettings(merged.courseWatchlist),
             takenCourses: getTakenCoursesFromSettingsValue({ ...merged, takenCourseSemesters: normalizedSemesters, takenCourseCreditCatalog }),
             takenCoursesStartTerm: String(merged.takenCoursesStartTerm || DEFAULT_SETTINGS.takenCoursesStartTerm).trim().toLowerCase(),
             takenCourseSemesters: normalizeTakenCourseSemestersForSettings(normalizedSemesters, takenCourseCreditCatalog),
@@ -629,9 +631,13 @@ function isSfuHelperHtmlDocument() {
         saveSettings(after, { sync: false });
         renderSettingsMenuControls(after);
         window.SFUCalendarPrerequisites?.refresh(after, Boolean(after.helperEnabled && after.rmpCalendarEnabled));
-        if (changedKeys.some(key=>/^takenCourse/.test(key))) {
+        const historyChanged = changedKeys.some(key=>/^takenCourse/.test(key));
+        if (historyChanged || changedKeys.includes("courseWatchlist")) {
             const planner = openCardState && courseHoverState.card.querySelector('[data-course-card-section="planner"]');
             if (planner) renderCoursePlan(planner, openCardState.courseCode);
+            if (!historyChanged && changedKeys.length === 1) return changedKeys;
+        }
+        if (historyChanged) {
             document.querySelectorAll(".sfu-course-r-pill").forEach(pill=>getCoursePrerequisites(pill.dataset.sfuCourseRankCourse,pill).then(data=>paintPrerequisiteBadge(pill,window.SFUPrerequisites.evaluate(data.text,loadSettings()))));
             if (courseHoverState.card && !courseHoverState.card.hidden) updateCoursePrerequisiteSummary(courseHoverState.card,courseHoverState.currentCourseCode);
         }
@@ -2547,7 +2553,8 @@ function isSfuHelperHtmlDocument() {
             variables[`first${index}`] = Math.max(1, Math.min(100, Math.trunc(entry.first)));
             variables[`after${index}`] = entry.after || null;
         });
-        const response = await requestGraphql("BatchTeacherRatingsPageQuery", variables);
+        const operation = batch.some(entry => entry.history) ? "BatchTeacherHistoryQuery" : "BatchTeacherRatingsPageQuery";
+        const response = await requestGraphql(operation, variables);
         batch.forEach((entry, index) => {
             output.set(entry.batchKey, response?.data?.[`teacher${index}`] || null);
         });
@@ -2588,12 +2595,13 @@ function isSfuHelperHtmlDocument() {
     }
 
     function enqueueRatingsPageBatch(professor, after, first, options = {}) {
-        const batchKey = `${professor?.id || ""}|${after || "first"}|${first}`;
+        const batchKey = `${professor?.id || ""}|${after || "first"}|${first}|${Boolean(options.history)}`;
         const state = rmpRatingsPageBatchState;
         if (state.pending.has(batchKey)) return state.pending.get(batchKey);
         const promise = new Promise((resolve) => {
             state.queue.push({
                 batchKey,
+                history: Boolean(options.history),
                 professor,
                 after,
                 first,
@@ -7286,11 +7294,12 @@ CourSys history: ${teachingText}${currentLabel}`;
             if (!term?.season) continue;
             const campus = insights.normalizeCampus(textFromHtmlish(campusValue));
             const section = textFromHtmlish(course);
-            const match = textFromHtmlish(enrollment).match(/^\s*[\d,]+\s*\/\s*(\d+(?:,\d{3})*)(?:\s*\(\+\s*[\d,]+\))?\s*$/);
+            const match = textFromHtmlish(enrollment).match(/^\s*[\d,]+\s*\/\s*(\d+(?:,\d{3})*)(?:\s*\(\+\s*(\d+(?:,\d{3})*)\))?\s*$/);
             const capacity = match ? Number(match[1].replaceAll(",", "")) : null;
+            const waitlist = Number(match?.[2]?.replaceAll(",", "") || 0);
             const key = JSON.stringify([term.id, campus, section]);
             if (sections.get(key)?.capacity != null) continue;
-            sections.set(key, { term, section, campus, capacity: Number.isSafeInteger(capacity) ? capacity : null });
+            sections.set(key, { term, section, campus, waitlist: Number.isSafeInteger(waitlist) ? waitlist : 0, capacity: Number.isSafeInteger(capacity) ? capacity : null });
         }
         return [...sections.values()];
     }
@@ -7312,6 +7321,9 @@ CourSys history: ${teachingText}${currentLabel}`;
         return [...terms.values()].sort((a, b) => a.sortValue - b.sortValue);
     }
 
+    // Keep the same enrollment data when professor updates redraw the offerings.
+    const capacitySectionsByPanel = new WeakMap();
+
     function createCourseCapacityPanel(courseCode, initialCampus) {
         const panel = document.createElement("section");
         panel.className = "sfu-course-teaching-terms sfu-course-capacity";
@@ -7329,9 +7341,14 @@ CourSys history: ${teachingText}${currentLabel}`;
             body.textContent = "No recorded seat capacity.";
             return panel;
         }
-        fetchCoursysCourseRowsFromUrl(makeCoursysExactAllCourseDataUrl(parts), courseCode, { timeoutMs: 12000 }).then(scan => {
+        const enrollment = fetchCoursysCourseRowsFromUrl(makeCoursysExactAllCourseDataUrl(parts), courseCode, { timeoutMs: 12000 })
+            .then(scan => ({
+                sections: collectCourseCapacity(scan.rows),
+                partial: !scan.trustedFull || scan.rawRows < scan.recordsFiltered
+            }));
+        capacitySectionsByPanel.set(panel, enrollment);
+        enrollment.then(({ sections, partial }) => {
             if (!panel.isConnected) return;
-            const sections = collectCourseCapacity(scan.rows);
             if (!sections.length) {
                 body.firstElementChild.textContent = "No recorded seat capacity.";
                 return;
@@ -7359,7 +7376,6 @@ CourSys history: ${teachingText}${currentLabel}`;
             const allTerms = [...series[0].terms.values()];
             // Keep one scale across campus filters so seat totals are comparable.
             const maxValue = Math.max(100, Math.ceil(Math.max(...allTerms.map(term => term.total)) / 100) * 100);
-            const partial = !scan.trustedFull || scan.rawRows < scan.recordsFiltered;
             function render() {
                 const previous = readSemesterChartState(body);
                 const active = series.filter(item => item.input.checked);
@@ -7430,7 +7446,24 @@ CourSys history: ${teachingText}${currentLabel}`;
             </div>`);
     }
 
-    function renderCourseTeachingTerms(card, professors, courseCode) {
+    function appendCourseWaitlist(link, term, sections, partial) {
+        if (!link.isConnected) return;
+        const total = sections.reduce((sum, section) => section.term.id === term.id ? sum + section.waitlist : sum, 0);
+        if (!total) return;
+        const badge = document.createElement("span");
+        badge.className = "sfu-course-waitlist";
+        badge.innerHTML = `<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="9" cy="7" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4m6-11a4 4 0 0 1 0 8"/>
+            <circle cx="17" cy="17" r="5"/><path d="M17 14.5V17l1.5 1"/>
+        </svg>`;
+        const label = total.toLocaleString("en-CA") + (partial ? "+ waitlisted" : " waitlisted");
+        badge.append(label);
+        link.append(badge);
+        link.setAttribute("aria-label", link.getAttribute("aria-label") + " " + label + ".");
+        link.title += " · " + label + (partial ? " in available sections" : " across all sections");
+    }
+
+    function renderCourseTeachingTerms(card, professors, courseCode, enrollment) {
         const parts = getCourseSubjectAndNumber(courseCode);
         function offeringLink(term) {
             const suffix = { spring: 1, summer: 4, fall: 7 }[term?.season];
@@ -7484,6 +7517,11 @@ CourSys history: ${teachingText}${currentLabel}`;
         const nextState=pattern.next?'Scheduled':pattern.expected?'Estimated':'Unknown';
         next.innerHTML=`<div class="sfu-course-offering-date-head"><span class="sfu-course-offering-date-label">Next Offered</span><span class="sfu-course-offering-date-state">${nextState}</span></div><strong>${escapeHtml(upcoming?.label || 'Not announced')}</strong>`;
         next.setAttribute('aria-label',`Next offered: ${upcoming?.label || 'not announced'}. ${pattern.next?'Scheduled in CourSys':pattern.expected?`Estimated from a ${pattern.expected.interval}-year historical cycle`:'No future section or reliable estimate available'}.`);dates.append(next);panel.append(dates);
+        if (pattern.next && enrollment) {
+            enrollment.then(({ sections, partial }) => appendCourseWaitlist(next, pattern.next, sections, partial), () => {
+                // The capacity panel reports CourSys request failures.
+            });
+        }
         const cadence=document.createElement('div');cadence.className='sfu-course-offering-cadence';
         cadence.innerHTML=`<span>${pattern.stale?'Past pattern':'Typical pattern'}</span><strong>${escapeHtml(pattern.rhythm)}</strong>`;
         panel.append(cadence);
@@ -7725,6 +7763,27 @@ CourSys history: ${teachingText}${currentLabel}`;
                 link.textContent = "Open Course Planner from the SFU Helper popup";
             });
         });
+        const watched = loadSettings().courseWatchlist.includes(course);
+        const bookmark = document.createElement("button");
+        bookmark.type = "button";
+        bookmark.className = "sfu-plan-watch";
+        bookmark.setAttribute("aria-pressed", String(watched));
+        bookmark.title = watched ? `Remove ${pretty} from Course Watchlist` : `Save ${pretty} to Course Watchlist`;
+        bookmark.setAttribute("aria-label", bookmark.title);
+        bookmark.innerHTML = '<svg aria-hidden="true" width="14" height="16" viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M2 2h12v16l-6-4-6 4z"/></svg>';
+        bookmark.append(watched ? "Saved to watchlist" : "Save to watchlist");
+        bookmark.addEventListener("click", async event => {
+            event.stopPropagation();
+            bookmark.disabled = true;
+            try {
+                applySettingsUpdate(await SFUSettingsStorage.setCourseWatched(course, !watched));
+            } catch {
+                bookmark.textContent = "Watchlist update failed · Retry";
+            } finally {
+                bookmark.disabled = false;
+            }
+        });
+        panel.append(bookmark);
         const tiles = document.createElement("div");
         tiles.className = "sfu-plan-terms";
         panel.appendChild(tiles);
@@ -8096,18 +8155,33 @@ CourSys history: ${teachingText}${currentLabel}`;
             if (counts.length === 6) return { counts, complete: true };
         }
 
-        // Some profiles only render their chart client-side. Reuse the ratings
-        // queue, keeping a partial result distinct from a complete profile.
+        return instructorReviewPages(legacyId);
+    }
+
+    function instructorReviewPages(legacyId) {
+        const key = "instructor-reviews:" + legacyId;
+        if (memoryCache.has(key)) return memoryCache.get(key);
+        const request = fetchInstructorReviewPages(legacyId).catch(() => null);
+        setMemoryCache(key, request);
+        request.then(result => {
+            if (!result?.complete && memoryCache.get(key) === request) memoryCache.delete(key);
+        });
+        return request;
+    }
+
+    async function fetchInstructorReviewPages(legacyId) {
+        const reviews = [];
         const professor = { id: teacherGlobalIdFromLegacyId(legacyId) };
         const counts = [null, 0, 0, 0, 0, 0];
         const limit = Math.min(8, loadSettings().maxGraphqlPages);
         let after = null;
         let skipped = false;
         for (let page = 0; page < limit && !isRmpGraphqlRateLimited(); page++) {
-            const node = await enqueueRatingsPageBatch(professor, after, 40, { priority: 10 });
+            const node = await enqueueRatingsPageBatch(professor, after, 40, { priority: 10, history: true });
             const ratings = node?.ratings;
             if (!Array.isArray(ratings?.edges)) break;
             for (const edge of ratings.edges) {
+                reviews.push(edge?.node);
                 const value = edge?.node?.helpfulRating;
                 if (!Number.isInteger(value) || value < 0 || value > 5) {
                     skipped = true;
@@ -8115,12 +8189,12 @@ CourSys history: ${teachingText}${currentLabel}`;
                 }
                 counts[value] = (counts[value] ?? 0) + 1;
             }
-            if (ratings.pageInfo?.hasNextPage === false) return { counts, complete: !skipped };
+            if (ratings.pageInfo?.hasNextPage === false) return { counts, reviews, complete: !skipped };
             const cursor = ratings.pageInfo?.endCursor;
             if (!cursor || cursor === after) break;
             after = cursor;
         }
-        return { counts, complete: false };
+        return { counts, reviews, complete: false };
     }
 
     async function addInstructorDistribution(row, profileUrl) {
@@ -8162,16 +8236,132 @@ CourSys history: ${teachingText}${currentLabel}`;
         if (card?.contains(chart) && !card.hidden && target) positionCourseHoverCard(target, card);
     }
 
+    const reviewDateFormat = new Intl.DateTimeFormat("en-US", {
+        month: "short", day: "numeric", year: "numeric", timeZone: "UTC"
+    });
+
+    function formatReviewComment(value) {
+        // Some RMP exports escape numeric emoji references twice.
+        const text = String(value || "").replace(/\\?&(?:amp;)?(?=#(?:\d+|x[\da-f]+);)/gi, "&");
+        return decodeHtmlEntities(text).trim()
+            .replace(/([\p{L}\p{N}])(?=❤)/gu, "$1 ")
+            .replace(/(❤\uFE0F?)(?=[\p{L}\p{N}])/gu, "$1 ");
+    }
+
+    function appendSemesterReviews(detail, term) {
+        const list = document.createElement("ul");
+        list.className = "sfu-semester-reviews";
+        list.setAttribute("aria-label", `${term.label} reviews`);
+        for (const review of term.reviews) {
+            const item = document.createElement("li");
+            const meta = document.createElement("div");
+            meta.className = "sfu-review-meta";
+            const course = normalizeCourseCode(review.class);
+            const title = document.createElement("strong");
+            title.textContent = course ? getDisplayCourseCode(course) : "Course unspecified";
+            const rating = document.createElement("span");
+            rating.className = "sfu-review-rating";
+            rating.dataset.level = review.helpfulRating >= 4 ? "high" : review.helpfulRating < 3 ? "low" : "mid";
+            rating.innerHTML = '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="m12 1.5 3.25 6.65 7.35 1.07-5.3 5.18 1.25 7.31L12 18.26l-6.55 3.45L6.7 14.4 1.4 9.22l7.35-1.07z"/></svg>';
+            rating.append(`${review.helpfulRating}/5`);
+            const date = document.createElement("time");
+            date.dateTime = review.date.slice(0, 10);
+            date.textContent = reviewDateFormat.format(new Date(date.dateTime));
+            meta.append(title, rating, date);
+            const comment = document.createElement("p");
+            comment.textContent = formatReviewComment(review.comment) || "No written comment.";
+            item.append(meta, comment);
+            list.append(item);
+        }
+        detail.append(list);
+    }
+
+    function addProfessorHistory(container, legacyId, courseCode, onResize) {
+        if (!legacyId || !window.SFUCourseInsights?.summarizeReviewHistory) return;
+        const history = document.createElement("details");
+        history.className = "sfu-professor-history";
+        history.innerHTML = `
+            <summary>Professor History</summary>
+            <div class="sfu-course-hover-rank-switch" role="group" aria-label="Review history scope">
+                <button type="button" aria-pressed="true" class="active">All courses</button>
+                <button type="button" aria-pressed="false">${escapeHtml(getDisplayCourseCode(courseCode))}</button>
+            </div>
+            <div class="sfu-history-caption" role="status"></div>
+            <div class="sfu-history-graph"></div>`;
+        container.append(history);
+        const caption = history.querySelector('[role="status"]');
+        const graph = history.querySelector(".sfu-history-graph");
+        const scopes = history.querySelectorAll("button");
+        let result;
+        let loading = false;
+        function draw(selected) {
+            scopes.forEach(button => {
+                button.classList.toggle("active", button === selected);
+                button.setAttribute("aria-pressed", String(button === selected));
+            });
+            if (!result) return;
+            const reviews = selected === scopes[0] ? result.reviews
+                : result.reviews.filter(review => normalizeCourseCode(review?.class) === courseCode);
+            const terms = window.SFUCourseInsights.summarizeReviewHistory(reviews);
+            const partial = !result.complete || terms.reduce((sum, term) => sum + term.count, 0) < reviews.length;
+            graph.replaceChildren();
+            caption.textContent = (partial ? "Partial history · " : "") + (terms.length
+                ? "Average RMP rating by review posting semester"
+                : "No dated ratings in the available reviews.");
+            if (terms.length) {
+                const series = terms.map(term => ({
+                    ...term, points: [term.average], lineValue: term.average,
+                    valueLabel: `${term.average.toFixed(1)}/5 · ${term.count} review${term.count === 1 ? "" : "s"}`
+                }));
+                renderSemesterChart(graph, series, {
+                    label: "Professor ratings by semester", description: caption.textContent,
+                    previous: { term: series.at(-1).id }, maxValue: 5,
+                    renderDetail(detail, term) {
+                        detail.append(term.valueLabel);
+                        const previous = series[term.column - 2];
+                        if (previous) {
+                            const delta = Number((term.average - previous.average).toFixed(1));
+                            const change = delta ? (delta > 0 ? "+" : "") + delta.toFixed(1) : "No change";
+                            detail.append(` · ${change} vs ${previous.label}`);
+                        }
+                        appendSemesterReviews(detail, term);
+                        onResize();
+                    }
+                });
+            }
+            onResize();
+        }
+        scopes.forEach(button => button.addEventListener("click", () => draw(button)));
+        history.addEventListener("toggle", async () => {
+            onResize();
+            if (!history.open || loading || result) return;
+            loading = true;
+            caption.textContent = "Loading reviews…";
+            result = await instructorReviewPages(legacyId);
+            loading = false;
+            if (!history.isConnected) return;
+            if (!result?.complete && !result?.reviews.length) {
+                result = null;
+                caption.textContent = "Ratings unavailable. Reopen to retry.";
+                return;
+            }
+            draw(history.querySelector('button[aria-pressed="true"]'));
+        });
+    }
+
     function appendCurrentInstructor(section, name, item, courseCode, ambiguous) {
         const container = document.createElement("div");
         container.className = "sfu-current-instructor-panel";
         section.append(container);
         const addInsights = (profile) => {
             if (ambiguous) return;
-            window.SFUReviewInsights?.mount(container, courseCode, item, profile, () => {
+            const onResize = () => {
                 const { card, target } = courseHoverState;
                 if (card?.contains(container) && !card.hidden && target) positionCourseHoverCard(target, card);
-            });
+            };
+            const legacyId = parseProfessorIdFromUrl(item?.profileUrl || profile?.profileUrl) || profile?.legacyId;
+            addProfessorHistory(container, legacyId, courseCode, onResize);
+            window.SFUReviewInsights?.mount(container, courseCode, item, profile, onResize);
         };
         const row = createCourseHoverProfessorRow(item || { name }, 0, "Current");
         if (Array.isArray(item?.topTags)) {
@@ -8520,11 +8710,11 @@ CourSys history: ${teachingText}${currentLabel}`;
         if (!keepFrame) renderCourseDiggersStatsSection(section("coursediggers"), normalized, ranking?.courseDiggersStats);
         const offerings = section("offerings");
         offerings.replaceChildren();
-        renderCourseTeachingTerms(offerings, [...professors, ...(ranking?.unassignedHistory || [])], normalized);
         const capacity = section("capacity");
         if (!capacity.firstElementChild) {
             capacity.appendChild(createCourseCapacityPanel(normalized, courseHoverState.currentCampus));
         }
+        renderCourseTeachingTerms(offerings, [...professors, ...(ranking?.unassignedHistory || [])], normalized, capacitySectionsByPanel.get(capacity.firstElementChild));
         renderCourseTeachingScores(section("teachingScores"), professors, ranking);
 
         if (!professors.length) {

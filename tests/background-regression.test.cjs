@@ -145,3 +145,21 @@ test('Course Planner offers the next three terms and appends once without replac
   assert.ok((await r.send({...plan,termId:next,remove:true})).ok);
   assert.deepEqual(plain((await read()).data[key].takenCourses),['MATH152']);
 });
+
+test('Course Watchlist serializes bookmarks independently of semester history', async () => {
+  const r = worker();
+  const { key } = r.c.SFUSettingsStorage;
+  const read = () => r.send({type:'SFU_STORAGE_GET',keys:[key]}, extensionSender);
+  const initial = await read();
+  const save = {type:'SFU_WATCH_COURSE',course:'MATH154'};
+  assert.equal((await r.send({...save,course:'invalid'})).ok,false);
+  assert.equal((await r.send({...save,remove:'false'})).ok,false);
+  await Promise.all([r.send(save),r.send(save),r.send({...save,course:'CMPT120'},extensionSender)]);
+  const saved = await read();
+  assert.equal(saved.revision,initial.revision+2);
+  assert.deepEqual(plain(saved.data[key].courseWatchlist).sort(),['CMPT120','MATH154']);
+  assert.deepEqual(plain(saved.data[key].takenCourses),[]);
+  assert.deepEqual(plain(saved.data[key].takenCourseSemesters),[]);
+  await r.send({...save,remove:true});
+  assert.deepEqual(plain((await read()).data[key].courseWatchlist),['CMPT120']);
+});

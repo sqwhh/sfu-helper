@@ -154,6 +154,26 @@
     return !text || /^(?:stan sessional|sessional stan|sessional|tba|tbd|staff|n\/?a|none|unknown|not (?:yet )?assigned|(?:instructor )?(?:to be (?:announced|assigned|determined)|unassigned)|instructor unavailable)$/i.test(text);
   }
 
+  // Use the calendar date supplied by RMP, independent of the viewer's time zone.
+  function summarizeReviewHistory(reviews) {
+    const terms = new Map();
+    for (const review of reviews) {
+      const match = /^(20\d{2})-(\d{2})-(\d{2})(?:[T ]|$)/.exec(review?.date);
+      const rating = review?.helpfulRating;
+      if (!match || !Number.isFinite(rating) || rating < 1 || rating > 5) continue;
+      const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+      if (date.getMonth() + 1 !== Number(match[2]) || date.getDate() !== Number(match[3])) continue;
+      const term = currentAcademicTerm(date);
+      const group = terms.get(term.id) || { ...term, sum: 0, reviews: [] };
+      group.sum += rating;
+      group.reviews.push(review);
+      terms.set(term.id, group);
+    }
+    return [...terms.values()].sort((a, b) => a.sortValue - b.sortValue)
+      .map(term => ({ ...term, count: term.reviews.length, average: term.sum / term.reviews.length,
+        reviews: term.reviews.sort((a, b) => b.date.localeCompare(a.date)) }));
+  }
+
   function currentAcademicTerm(date = new Date()) {
     return parseTerm(`${date.getFullYear()} ${date.getMonth() < 4 ? "Spring" : date.getMonth() < 8 ? "Summer" : "Fall"}`);
   }
@@ -386,6 +406,7 @@
     parseCourseDiggersDistribution,
     parseTerm,
     currentAcademicTerm,
+    summarizeReviewHistory,
     isUnassignedInstructor,
     predictInstructors,
     summarizeTeachingTerms,

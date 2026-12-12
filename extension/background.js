@@ -179,7 +179,7 @@ const { key: settingsKey, revision: revisionKey, academicFields, protectedKeys }
 const academicVisitOrigins = new Set(["https://go.sfu.ca", "https://sims.erp.sfu.ca"]);
 const calendarOrigins = new Set(["https://sfu.ca", "https://www.sfu.ca"]);
 const emptyAcademicSettings = {
-  takenCourses: [], takenCoursesStartTerm: "", takenCourseSemesters: [], takenCourseCreditCatalog: {},
+  courseWatchlist: [], takenCourses: [], takenCoursesStartTerm: "", takenCourseSemesters: [], takenCourseCreditCatalog: {},
   takenCourseDetails: {}, courseCreditCatalog: {}, earnedCredits: 0, studentYearLevel: 1
 };
 const academicReport = STORAGE_PREFIX + "academic-requirements";
@@ -297,6 +297,7 @@ function academicProjection(settings, context) {
       ["credits", "wqb", "wqbSource", "wqbVerified", "designation"].includes(key)))]
   ));
   return {
+    courseWatchlist: academicCodes({takenCourses: settings.courseWatchlist}),
     takenCourses: academicCodes(settings),
     takenCourseSemesters: (Array.isArray(semesters) ? semesters : []).filter(record).map(semester => ({
       termId: semester.termId, label: semester.label, courses: projectList(semester.courses),
@@ -306,6 +307,23 @@ function academicProjection(settings, context) {
     takenCourseCreditCatalog: settings.takenCourseCreditCatalog || settings.courseCreditCatalog || {},
     takenCourseDetails: details
   };
+}
+
+async function watchCourse({ course, remove = false }) {
+  if (typeof course !== "string" || !/^[A-Z]{2,5}\d{3}[A-Z]?$/.test(course) || typeof remove !== "boolean") return rejectRequest();
+  const { store } = await state();
+  const settings = store.settings || {};
+  const saved = new Set(academicCodes({ takenCourses: settings.courseWatchlist }));
+  if (remove) {
+    if (!saved.delete(course)) return { ok: true };
+  } else {
+    if (saved.has(course)) return { ok: true };
+    saved.add(course);
+  }
+  const revision = revisionFor(store) + 1;
+  await SFUAcademicStore.write({ ...store, settings: { ...settings, courseWatchlist: [...saved] }, revision });
+  await chrome.storage.local.set({ [revisionKey]: revision });
+  return { ok: true };
 }
 
 // Ordinary course pages only see a projection of academic data. Edit one planned course
@@ -425,6 +443,7 @@ async function fetchPublic(operation, message) {
 }
 
 const routes = new Map([
+  ["SFU_WATCH_COURSE", authorized("extension feature", message => serialStorageChange(() => watchCourse(message)))],
   ["SFU_PLAN_COURSE", authorized("feature", message => serialStorageChange(() => planCourse(message)))],
   ["SFU_REVIEW_INSIGHTS", authorized("feature", SFUReviewStore)],
   ["SFU_HELPER_OPEN_EXTENSION_PAGE", authorized("feature", async message => {

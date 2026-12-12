@@ -471,6 +471,7 @@ function normalizeSettings(value = {}) {
   ["coursePlannerProgramUrl","coursePlannerProgramSavedAt","coursePlannerMinorUrl","coursePlannerMinorSavedAt","coursePlannerSecondMajorUrl","coursePlannerSecondMajorSavedAt","coursePlannerAdditionalProgramUrl","coursePlannerAdditionalProgramType","coursePlannerAdditionalProgramSavedAt","coursePlannerAdditionalPrograms","smartPlannerSavedPlans"].forEach((key) => delete cleaned[key]);
   return {
     ...cleaned,
+    courseWatchlist: normalizeCourseList(merged.courseWatchlist),
     takenCoursesHideEnabled: typeof merged.takenCoursesHideEnabled === "boolean" ? merged.takenCoursesHideEnabled : DEFAULT_SETTINGS.takenCoursesHideEnabled,
     takenCoursesStartTerm,
     takenCourseSemesters: finalSemesters,
@@ -1439,7 +1440,74 @@ function renderSemesterCard(semester, gpaSummary = null, attemptOffset = 0, seme
   return card;
 }
 
+function renderWatchlist() {
+  const list = document.getElementById("watchlist-courses");
+  document.getElementById("watchlist-count").textContent = settings.courseWatchlist.length;
+  list.replaceChildren();
+  for (const course of settings.courseWatchlist) {
+    const item = document.createElement("li");
+    const link = document.createElement("a");
+    const label = formatCourseCode(course);
+    const [subject, number] = label.split(" ");
+    link.href = "https://coursys.sfu.ca/browse/#!" + new URLSearchParams({ subject, number });
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.title = `View ${label} in CourSys`;
+    link.textContent = label + " ↗";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "×";
+    remove.title = `Remove ${label} from Course Watchlist`;
+    remove.setAttribute("aria-label", remove.title);
+    remove.addEventListener("click", () => updateWatchlist(course, false));
+    item.append(link, remove);
+    list.append(item);
+  }
+}
+
+async function updateWatchlist(course, save) {
+  const status = document.getElementById("watchlist-status");
+  const input = document.getElementById("watchlist-code");
+  const label = formatCourseCode(course);
+  if (save && settings.courseWatchlist.includes(course)) {
+    status.textContent = `${label} is already on your watchlist.`;
+    return;
+  }
+  try {
+    const next = await SFUSettingsStorage.setCourseWatched(course, save);
+    settings.courseWatchlist = normalizeCourseList(next.courseWatchlist);
+    renderWatchlist();
+    if (save && normalizeCourseCode(input.value) === course) input.value = "";
+    status.textContent = save ? `${label} saved.` : `${label} removed from your watchlist.`;
+    input.focus({ preventScroll: true });
+  } catch {
+    status.textContent = "Could not update the watchlist. Try again.";
+  }
+}
+
+function setupWatchlist() {
+  const input = document.getElementById("watchlist-code");
+  const status = document.getElementById("watchlist-status");
+  input.addEventListener("input", () => {
+    status.textContent = "";
+    document.getElementById("watchlist-options").replaceChildren(
+      ...searchCourses(input.value).map(item => new Option(item.label, item.label))
+    );
+  });
+  document.getElementById("watchlist-form").addEventListener("submit", event => {
+    event.preventDefault();
+    const value = input.value.trim();
+    if (!/^[a-z]{2,5}[\s._-]*\d{3}[a-z]?$/i.test(value)) {
+      status.textContent = "Enter one course code, for example MATH 154.";
+      input.focus();
+      return;
+    }
+    updateWatchlist(normalizeCourseCode(value), true);
+  });
+}
+
 function render() {
+  renderWatchlist();
   populateStartControls();
   updateAutomaticYearIndicator();
   ensureSemesterRange();
@@ -1477,7 +1545,18 @@ function render() {
 function setupStorageSync() {
   if (!chrome?.storage?.onChanged) return;
   SFUSettingsStorage.watch(nextSettings => {
-    settings = normalizeSettings(nextSettings);
+    const next = normalizeSettings(nextSettings);
+    // Preserve any unfinished semester rows when another tab toggles a bookmark.
+    const { courseWatchlist: previousList, ...previous } = settings;
+    const { courseWatchlist, ...rest } = next;
+    if (JSON.stringify(previous) === JSON.stringify(rest)) {
+      if (JSON.stringify(previousList) !== JSON.stringify(courseWatchlist)) {
+        settings.courseWatchlist = courseWatchlist;
+        renderWatchlist();
+      }
+      return;
+    }
+    settings = next;
     applyTheme();
     semesters = normalizeSemesters(settings.takenCourseSemesters);
     ensureSemesterRange();
@@ -1674,6 +1753,7 @@ async function init() {
   } catch {}
   showSemesterLoading(count, "Loading semesters…");
   await loadSettings();
+  setupWatchlist();
   render();
   setStatus("Ready. Changes save automatically.");
 }

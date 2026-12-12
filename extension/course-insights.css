@@ -790,6 +790,8 @@ html[data-sfu-helper-dark-reader="on"] .sfu-instructor-prediction:not(#sfu-cours
 #sfu-course-hover-card .sfu-course-offering-dates .sfu-course-offering-date { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 4px; margin: 0; min-width: 0; padding: 7px 9px; border: 1px solid var(--sfu-course-card-border,#d0d5dd); border-radius: 8px; background: var(--sfu-course-card-strong,#fff); }
 #sfu-course-hover-card .sfu-course-offering-date-label { color: var(--sfu-course-card-muted,#667085); font-size: 8px; font-weight: 800; letter-spacing: .035em; text-transform: uppercase; }
 #sfu-course-hover-card .sfu-course-offering-dates strong { color: var(--sfu-course-card-text,#111827); font-size: 14px; font-weight: 850; line-height: 1.2; overflow-wrap: anywhere; }
+#sfu-course-hover-card .sfu-course-waitlist { display: inline-flex; align-items: center; gap: 4px; color: var(--sfu-course-card-text,#111827); font-size: 11px; font-weight: 650; line-height: 1.3; }
+#sfu-course-hover-card .sfu-course-waitlist svg { color: var(--sfu-course-card-accent,#ef4444); }
 #sfu-course-hover-card .sfu-course-offering-date-detail { color: var(--sfu-course-card-muted,#667085); font-size: 9px; line-height: 1.4; }
 #sfu-course-hover-card .sfu-course-offering-dates .sfu-course-next-offered.scheduled { border-color: color-mix(in srgb,var(--sfu-course-card-accent,#ef4444) 45%,var(--sfu-course-card-border,#d0d5dd)); background: color-mix(in srgb,var(--sfu-course-card-accent,#ef4444) 5%,var(--sfu-course-card-strong,#fff)); }
 #sfu-course-hover-card .sfu-course-offering-dates .sfu-course-next-offered.estimated { border-style: dashed; border-color: color-mix(in srgb,var(--sfu-course-card-accent,#ef4444) 45%,var(--sfu-course-card-border,#d0d5dd)); }
@@ -1838,4 +1840,103 @@ html[data-sfu-helper-dark-reader="on"] .sfu-outline-loading :is(.sfu-outline-loa
   #sfu-course-hover-card .sfu-plan-terms { gap: 3px; }
   #sfu-course-hover-card .sfu-plan-row { padding: 5px 3px; font-size: 10px; }
   #sfu-course-hover-card .sfu-plan-row button { font-size: 10px; }
+}
+
+#sfu-course-hover-card .sfu-plan-watch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin: 0 0 7px;
+  padding: 6px;
+  border: 1px solid var(--sfu-course-card-border);
+  border-radius: 8px;
+  color: var(--sfu-course-card-text);
+  background: var(--sfu-course-card-strong);
+  font: 700 12px/1.4 system-ui;
+  cursor: pointer;
+}
+#sfu-course-hover-card .sfu-plan-watch:is(:hover,:focus-visible,[aria-pressed="true"]) {
+  color: var(--sfu-course-card-accent);
+  background: var(--sfu-course-card-accent-soft);
+  border-color: currentColor;
+}
+#sfu-course-hover-card .sfu-plan-watch[aria-pressed="true"] svg { fill: currentColor; }
+
+#sfu-course-hover-card .sfu-professor-history {
+  margin-top: 10px;
+  border-top: 1px solid var(--sfu-course-card-border);
+  color: var(--sfu-course-card-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#sfu-course-hover-card .sfu-professor-history summary {
+  padding: 9px 0 3px;
+  font-weight: 750;
+  cursor: pointer;
+}
+#sfu-course-hover-card .sfu-professor-history summary::marker { color: var(--sfu-course-card-accent); }
+#sfu-course-hover-card .sfu-professor-history .sfu-course-hover-rank-switch {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+#sfu-course-hover-card .sfu-history-caption {
+  margin-top: 7px;
+  color: var(--sfu-course-card-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+#sfu-course-hover-card .sfu-semester-reviews {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+#sfu-course-hover-card .sfu-semester-reviews li {
+  padding: 11px 12px;
+  border: 1px solid var(--sfu-course-card-border);
+  border-radius: 11px;
+  background: var(--sfu-course-card-soft);
+  color: var(--sfu-course-card-text);
+}
+#sfu-course-hover-card .sfu-semester-reviews li + li { margin-top: 8px; }
+#sfu-course-hover-card .sfu-review-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  font: 700 12px/1.4 system-ui;
+}
+#sfu-course-hover-card .sfu-review-meta time {
+  margin-left: auto;
+  color: var(--sfu-course-card-muted);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+#sfu-course-hover-card .sfu-review-rating {
+  --rating-color: #d18b11;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  font-size: 11px;
+  color: color-mix(in srgb, var(--rating-color) 58%, var(--sfu-course-card-text));
+  background: color-mix(in srgb, var(--rating-color) 13%, transparent);
+}
+#sfu-course-hover-card .sfu-review-rating[data-level="low"] { --rating-color: #e34b56; }
+#sfu-course-hover-card .sfu-review-rating[data-level="high"] { --rating-color: #15996f; }
+#sfu-course-hover-card .sfu-semester-reviews p {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  color: var(--sfu-course-card-text);
+  font: 400 13px/1.55 system-ui, "Apple Color Emoji", "Segoe UI Emoji";
 }

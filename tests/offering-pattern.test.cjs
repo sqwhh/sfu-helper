@@ -58,3 +58,16 @@ p=pattern(['Spring 2018','Spring 2022','Spring 2026','Fall 2021','Fall 2023','Fa
 assert.equal(p.rhythm,'Spring every 4 years · Fall every 2 years');
 assert.equal(p.expected.label,'Fall 2027');
 console.log('Offering patterns passed for annual and multi-year schedules, missed cycles and published dates.');
+
+const reviews = I.summarizeReviewHistory([
+ {date:'2026-09-01 00:00:00 +0000 UTC', helpfulRating:2},
+ {date:'2026-08-31', helpfulRating:3},
+ {date:'2026-05-01T00:00:00Z', helpfulRating:5},
+ {date:'2026-04-30', helpfulRating:1},
+ {date:'2026-02-30', helpfulRating:5},
+ {date:'2026-03-01', helpfulRating:0},
+ {date:null, helpfulRating:5}
+]);
+assert.deepEqual(Array.from(reviews, term=>[term.label,term.count,term.average]),[
+ ['Spring 2026',1,1], ['Summer 2026',2,4], ['Fall 2026',1,2]
+]);

@@ -30,7 +30,7 @@
 <span class="year-level-copy"><strong id="student-year-label"><span class="sfu-skeleton-value sfu-skeleton-deferred" role="status" aria-label="Loading"><i class="sfu-rmp-skeleton-shape"></i></span></strong><small id="student-year-academic-year"><span class="sfu-skeleton-value sfu-skeleton-deferred" role="status" aria-label="Loading"><i class="sfu-rmp-skeleton-shape"></i></span></small></span>
 </div>
 </div>
-</header><nav aria-label="Course planner sections" class="planner-nav sfuh-section-nav"><a href="#planner-tools">Semester setup</a><a href="#gpa-summary-card">GPA</a><a href="#semester-list">Semesters</a></nav><section aria-label="Course planner controls" class="control-grid" id="planner-tools">
+</header><nav aria-label="Course planner sections" class="planner-nav sfuh-section-nav"><a href="#planner-tools">Semester setup</a><a href="#gpa-summary-card">GPA</a><a href="#course-watchlist">Course Watchlist</a><a href="#semester-list">Semesters</a></nav><section aria-label="Course planner controls" class="control-grid" id="planner-tools">
 <section aria-labelledby="start-title" class="panel control-card start-panel">
 <div class="control-copy">
 <h2 id="start-title">Starting semester</h2>
@@ -97,6 +97,19 @@
 <small>ungraded / empty in-progress excluded</small>
 </div>
 </div>
+</section>
+<section class="panel watchlist" id="course-watchlist" aria-labelledby="watchlist-heading">
+  <div class="control-copy">
+    <h2 id="watchlist-heading"><svg aria-hidden="true" width="16" height="20" viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M2 2h12v16l-6-4-6 4z"/></svg>Course Watchlist <span id="watchlist-count"></span></h2>
+    <p>Save courses for later without choosing a semester.</p>
+  </div>
+  <form id="watchlist-form">
+    <input id="watchlist-code" aria-label="Course code for watchlist" placeholder="e.g. MATH 154" autocomplete="off" list="watchlist-options" required />
+    <datalist id="watchlist-options"></datalist>
+    <button type="submit">Save course</button>
+  </form>
+  <ul id="watchlist-courses" aria-label="Saved courses"></ul>
+  <p id="watchlist-status" role="status"></p>
 </section>
 <section aria-live="polite" class="semester-list" id="semester-list">
 <div class="sfu-semester-loading sfu-skeleton-deferred">

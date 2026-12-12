@@ -89,7 +89,8 @@ globalThis.SFUApiOperations = (() => {
         }`);
       }
       query = `query BatchNewSearchTeachersQuery(${definitions.join(",")}) { newSearch { ${fields.join(" ")} } }`;
-    } else if (kind === "BatchTeacherRatingsPageQuery") {
+    } else if (kind === "BatchTeacherRatingsPageQuery" || kind === "BatchTeacherHistoryQuery") {
+      const reviewFields = kind === "BatchTeacherHistoryQuery" ? "date comment" : "";
       const count = Object.keys(vars).length / 3;
       if (!integer(count, 1, 4)) return null;
       const definitions = [];
@@ -103,12 +104,12 @@ globalThis.SFUApiOperations = (() => {
         aliases.push(`teacher${i}`);
         fields.push(`teacher${i}: node(id: $id${i}) { ... on Teacher {
           id ratings(first: $first${i}, after: $after${i}) {
-            edges { node { class helpfulRating difficultyRating } }
+            edges { node { class helpfulRating difficultyRating ${reviewFields} } }
             pageInfo { hasNextPage endCursor }
           }
         } }`);
       }
-      query = `query BatchTeacherRatingsPageQuery(${definitions.join(",")}) { ${fields.join(" ")} }`;
+      query = `query ${kind}(${definitions.join(",")}) { ${fields.join(" ")} }`;
     }
     if (!query) return null;
     const variables = Object.fromEntries(Object.keys(vars).sort().map(key => [key, vars[key]]));
