@@ -254,6 +254,16 @@ test('Course R shows tags for assigned instructors inside and outside the histor
   const pending = Promise.withResolvers();
   const send = chrome.runtime.sendMessage;
   chrome.runtime.sendMessage = (message, callback) => {
+   if (message.type === 'SFU_REVIEW_INSIGHTS' && message.professorId === '98765') {
+    return Promise.resolve({professorId: '98765',
+     courses: {'CMPT 379': {status: 'limited_evidence', analyzedReviewCount: 3, summary: 'Course feedback', characteristics: {feedbackQuality: {mentions: 0, displayScore: null}}}},
+     overall: {status: 'available', analyzedReviewCount: 20, summary: 'Overall feedback',
+      strengths: [{label: 'Useful examples', supportingReviews: 9}],
+      mixedOpinions: [{label: 'clarity', aspect: 'clarity', positive: 4, mixed: 1, negative: 5}],
+      characteristics: {clarity: {mentions: 10, displayScore: 40}, examDifficulty: {mentions: 8, displayScore: 75},
+       examples: {mentions: 2, displayScore: null, score: 100}}}
+    });
+   }
    if (message.url !== 'https://www.ratemyprofessors.com/professor/98765') return send(message, callback);
    const meters = ['awful','ok','good','great','awesome'].map((key, i) =>
     `<meter id="rating-${key}" value="${[0, 1, 2, 3, 14][i]}"></meter>`);
@@ -268,7 +278,7 @@ test('Course R shows tags for assigned instructors inside and outside the histor
  }, K + 'professor-v9:morgan example');
  await page.addStyleTag({path: path.join(ROOT, 'ui/skeleton.css')});
  await page.addStyleTag({path: path.join(ROOT, 'course-insights.css')});
- await modules(page, ['modules/course-data.js', 'modules/course-insights.js', 'modules/prerequisites.js', 'content.js']);
+ await modules(page, ['modules/course-data.js', 'modules/course-insights.js', 'modules/review-insights.js', 'modules/prerequisites.js', 'ui/snapshot-frame.js', 'content.js']);
  await page.locator('.sfu-course-r-pill').click();
  const current = page.locator('[data-course-card-section="current"] .sfu-course-hover-prof-row');
  const loading = page.locator('[data-course-card-section="current"] [data-sfu-rmp-skeleton]');
@@ -287,6 +297,46 @@ test('Course R shows tags for assigned instructors inside and outside the histor
  await page.setViewportSize({width: 320, height: 900});
  assert.equal(await metrics.first().evaluate(node =>
   getComputedStyle(node.parentElement).gridTemplateColumns.split(' ').length), 2);
+ const panel = page.locator('.sfu-review-insights');
+ await panel.waitFor({timeout: 3000});
+ assert.match(await panel.innerText(), /Course feedback/);
+ assert.match(await panel.innerText(), /Limited Evidence/);
+ assert.equal(await panel.locator('.sfu-review-chart').count(), 0);
+ await panel.getByText('All Courses', {exact:true}).click({timeout: 3000});
+ assert.match(await panel.innerText(), /Overall feedback/);
+ assert.doesNotMatch(await panel.innerText(), /Course feedback/);
+ await panel.getByText('Mixed Opinions').click();
+ await panel.getByText('Teaching Characteristics').click();
+ assert.deepEqual(await panel.locator('.sfu-review-legend span').allTextContents(), ['4 positive', '1 mixed', '5 negative']);
+ for (const theme of ['dark', 'light']) {
+  await page.locator('#sfu-course-hover-card').evaluate((node, theme) => node.dataset.theme = theme, theme);
+  assert.ok(await panel.evaluate(node => node.scrollWidth <= node.clientWidth));
+  assert.equal(await panel.locator('svg').count(), 5);
+ }
+ await page.evaluate(() => {
+  const serialize = XMLSerializer.prototype.serializeToString;
+  XMLSerializer.prototype.serializeToString = function (clone) {
+   const line = clone.querySelector('.sfu-review-strengths .sfu-review-line');
+   window.reviewSnapshot = {
+    icon: clone.querySelector('img')?.src.startsWith('data:image/png;base64,'),
+    rows: [...line.children].map(child => child.style.gridRowStart)
+   };
+   return serialize.call(this, clone);
+  };
+  Object.defineProperty(navigator, 'clipboard', {value: {async write([item]) {
+   const bitmap = await createImageBitmap(await item.getType('image/png'));
+   bitmap.close();
+   window.reviewCopied = true;
+  }}});
+ });
+ await page.getByRole('button', {name: 'Copy Section instructor as image'}).click({timeout: 3000});
+ await page.waitForFunction(() => window.reviewCopied, null, {timeout: 5000});
+ assert.deepEqual(await page.evaluate(() => window.reviewSnapshot), {icon: true, rows: ['1', '2']});
+ assert.doesNotMatch(await panel.innerText(), /Insufficient data|Practical Examples/);
+ assert.equal(await panel.locator('.sfu-review-intensity').evaluate(node => node.style.width), '75%');
+ assert.ok(await panel.evaluate(node => node.scrollWidth <= node.clientWidth));
+ await panel.getByText('Current Course').click();
+ assert.match(await panel.innerText(), /Course feedback/);
  await page.setViewportSize({width: 1366, height: 900});
  const breakdown = page.locator('.sfu-instructor-ratings').first();
  assert.ok(await instructorCard.evaluate(node =>

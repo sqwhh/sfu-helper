@@ -8,6 +8,7 @@ importScripts(
   "core/public-cache.js",
   "core/derived-cache.js",
   "core/request-manager.js",
+  "core/review-insights.js",
   "crowdmark/crowdmark-export-core.js",
   "crowdmark/crowdmark-background.js",
   "crowdmark/crowdmark-course-background.js"
@@ -425,6 +426,7 @@ async function fetchPublic(operation, message) {
 
 const routes = new Map([
   ["SFU_PLAN_COURSE", authorized("feature", message => serialStorageChange(() => planCourse(message)))],
+  ["SFU_REVIEW_INSIGHTS", authorized("feature", SFUReviewStore)],
   ["SFU_HELPER_OPEN_EXTENSION_PAGE", authorized("feature", async message => {
     if (!ALLOWED_EXTENSION_PAGES.has(message.page)) return rejectRequest();
     const tab = await chrome.tabs.create({ url: chrome.runtime.getURL(message.page), active: true });

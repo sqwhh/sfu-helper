@@ -1,13 +1,16 @@
+import { buildReviewInsights } from './review-insights.mjs';
 import { createRequire } from 'node:module';
-import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { transform } = require('esbuild');
 const dev = process.argv.includes('--dev');
+const local = process.argv.includes('--local');
+if (local && process.env.SFU_RELEASE_TAG) throw new Error('Local builds cannot be tagged releases');
 const root = path.resolve('extension');
-const out = path.resolve('dist', dev ? 'development' : 'extension');
+const out = path.resolve('dist', dev ? 'development' : local ? 'local' : 'extension');
 const manifest = JSON.parse(await readFile(path.join(root, 'manifest.json'), 'utf8'));
 const validVersion = version => /^\d+(?:\.\d+){0,3}$/.test(version)
   && version.split('.').every(part => String(Number(part)) === part && Number(part) <= 65535)
@@ -32,33 +35,62 @@ for (const file of refs) {
   }
   await readFile(path.join(root, file));
 }
-const files = await readdir(root, { recursive: true, withFileTypes: true });
-await rm(out, { recursive: true, force: true });
-await mkdir(out, { recursive: true });
-for (const file of files) {
-  if (!file.isFile() || !/\.(?:js|css|html|json|png|txt|svg|woff2?)$/.test(file.name)) continue;
-  const input = path.join(file.parentPath, file.name);
-  const name = path.relative(root, input);
-  const output = path.join(out, name);
-  await mkdir(path.dirname(output), { recursive: true });
-  if (!name.startsWith('vendor' + path.sep) && file.name.endsWith('.js')) {
-    const result = await transform(await readFile(input, 'utf8'), {
-      sourcefile: name,
-      sourcemap: dev ? 'inline' : false,
-      target: 'chrome120',
-      minifyWhitespace: !dev,
-      minifySyntax: !dev,
-      // Classic manifest scripts share names with scripts in the same world.
-      minifyIdentifiers: false,
-      legalComments: 'inline'
-    });
-    await writeFile(output, result.code);
-  } else {
-    await cp(input, output);
+async function build(destination) {
+  const files = await readdir(root, { recursive: true, withFileTypes: true });
+  const reviews = await buildReviewInsights(root, destination, dev || local);
+  for (const file of files) {
+    if (!file.isFile() || !/\.(?:js|css|html|json|png|txt|svg|woff2?)$/.test(file.name)) continue;
+    const input = path.join(file.parentPath, file.name);
+    const name = path.relative(root, input);
+    if (name.startsWith(path.join("data", "rmp") + path.sep)) continue;
+    const output = path.join(destination, name);
+    await mkdir(path.dirname(output), { recursive: true });
+    if (!name.startsWith('vendor' + path.sep) && file.name.endsWith('.js')) {
+      const result = await transform(await readFile(input, 'utf8'), {
+        sourcefile: name,
+        define: { SFU_PACKAGED_REVIEWS: JSON.stringify(reviews) },
+        sourcemap: dev ? 'inline' : false,
+        target: 'chrome120',
+        minifyWhitespace: !dev,
+        minifySyntax: !dev,
+        // Classic manifest scripts share names with scripts in the same world.
+        minifyIdentifiers: false,
+        legalComments: 'inline'
+      });
+      await writeFile(output, result.code);
+    } else {
+      await cp(input, output);
+    }
   }
 }
+
+// The watcher and a manual build can run concurrently. Never delete a directory
+// another builder is populating. Retire only complete builds into our own workspace.
+await mkdir(path.dirname(out), { recursive: true });
+const workspace = await mkdtemp(out + '-build-');
+const staged = path.join(workspace, 'next');
+try {
+  await mkdir(staged);
+  await build(staged);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(out, path.join(workspace, 'previous-' + attempt));
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    try {
+      await rename(staged, out);
+      break;
+    } catch (error) {
+      // A concurrent build may have finished between the two renames.
+      if (!['ENOTEMPTY', 'EEXIST'].includes(error.code) || attempt >= 10) throw error;
+    }
+  }
+} finally {
+  await rm(workspace, { recursive: true, force: true, maxRetries: 4 });
+}
 if (!dev) {
-  const archive = path.resolve('dist', `sfu-helper-${manifest.version}.zip`);
+  const archive = path.resolve('dist', `sfu-helper-${manifest.version}${local ? "-local" : ""}.zip`);
   await rm(archive, { force: true });
   execFileSync('zip', ['-q', '-r', archive, '.'], { cwd: out, stdio: 'inherit' });
   execFileSync('unzip', ['-tq', archive], { stdio: 'inherit' });

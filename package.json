@@ -9,6 +9,8 @@
     "test:browser": "node --test tests/browser/*.test.cjs",
     "test:e2e": "node --test .github/tests/*.test.cjs",
     "test:all": "node tests/run-all.cjs",
+    "import:reviews": "node scripts/import-reviews.mjs",
+    "build:local": "node scripts/build.mjs --local",
     "build": "node scripts/build.mjs",
     "build:dev": "node scripts/build.mjs --dev"
   },

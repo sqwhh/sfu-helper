@@ -46,6 +46,7 @@ flowchart LR
 | --- | --- | --- |
 | `SFU_PUBLIC_GET` | Supported SFU feature scripts | Classified HTTPS GET with endpoint-specific path and parameter rules. Credentials and redirects are disabled. |
 | `SFU_RMP_GRAPHQL` | Supported SFU feature scripts | Worker constructs one of three fixed read-only queries from validated variables. |
+| `SFU_REVIEW_INSIGHTS` | Supported SFU feature scripts | Reads a local analysis profile by numeric RMP ID. |
 | `SFU_DERIVED_CACHE_GET/PUT` | Supported SFU feature scripts | Validated public rating and history cache categories. Entries started before a clear or a newer write are rejected. |
 | `SFU_STORAGE_GET/SET/REMOVE` | Extension UI and supported feature scripts | Per-key access, scoped settings views, serialized worker operations and private revision checks. |
 | `SFU_SETTINGS_MIGRATE_V1` | Supported and appearance content scripts | Retires an origin's full settings mirror after checking the extension copy. |
@@ -68,3 +69,13 @@ goSFU's MAIN-world helper submits a fixed PeopleSoft action. The CourSys MAIN-wo
 | `*.crowdmark.com`, `*.cloudfront.net`, `*.amazonaws.com` | Existing signed scan URLs used during exports. Fallback fetches accept HTTPS images only, cap the response at 32 MiB, omit credentials, and reject redirects. More specific asset hosts require verification across Crowdmark deployments. |
 
 The manifest requires no permanent tab enumeration, scripting, or downloads permission. Downloads use user-initiated links to generated object URLs.
+
+## Offline instructor review analysis
+
+Run `npm run import:reviews -- /path/to/candidate.json` to update the embedded database. Keep raw exports outside the extension. Reload Chrome after importing. The importer keeps profile IDs, all course keys, summaries, evidence flags, trends, mixed counts and visible scores. Original review text and intermediate classifier data are unnecessary for the panel.
+
+- `npm run build:dev` prepares the development extension. The unpacked `extension/` directory uses the same packed data.
+- `npm run build:local` creates `dist/local` and a local-only ZIP with the embedded reviews.
+- `npm run build` includes the full embedded database. Release builds skip previews and incomplete exports.
+
+The worker uses the numeric RMP ID modulo 64 to select one private gzip file. It decompresses only on demand, shares concurrent reads and retains the eight most recently used groups. The lookup verifies the exact ID before returning a single profile. Course codes preserve subject and suffix.

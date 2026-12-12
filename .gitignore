@@ -20,3 +20,8 @@ sfu-helper-course-manager-*.json
 sfu-helper-debug-report-*.json
 
 dist/
+
+# Local review analysis exports
+/extension/data/rmp/candidate.json
+/extension/data/rmp/preview.json
+/review-exports/

@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.18.33
+
+- Show offline AI summaries of RateMyProfessors reviews in the current instructor card, with course and instructor views, review counts, mixed opinions and teaching characteristics.
+- Load compressed review data on demand and cache recent lookups.
+- Add semester planning to Course R, campus capacity comparisons, and updated PNG exports.
+- Refresh the extension at development startup and isolate concurrent builds.
+- Build a Chrome Web Store ZIP for manual submission when a release tag is pushed.
+
 ## 3.18.32
 
 - Add a semester difficulty estimate to mySchedule. It uses checked courses, credits, weekly class time, course statistics, and the difficulty ratings of selected instructors.

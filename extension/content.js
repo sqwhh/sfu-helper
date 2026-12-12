@@ -8162,14 +8162,22 @@ CourSys history: ${teachingText}${currentLabel}`;
         if (card?.contains(chart) && !card.hidden && target) positionCourseHoverCard(target, card);
     }
 
-    function appendCurrentInstructor(section, name, item, courseCode) {
+    function appendCurrentInstructor(section, name, item, courseCode, ambiguous) {
         const container = document.createElement("div");
         container.className = "sfu-current-instructor-panel";
         section.append(container);
+        const addInsights = (profile) => {
+            if (ambiguous) return;
+            window.SFUReviewInsights?.mount(container, courseCode, item, profile, () => {
+                const { card, target } = courseHoverState;
+                if (card?.contains(container) && !card.hidden && target) positionCourseHoverCard(target, card);
+            });
+        };
         const row = createCourseHoverProfessorRow(item || { name }, 0, "Current");
         if (Array.isArray(item?.topTags)) {
             container.appendChild(row);
             addInstructorDistribution(row, item.profileUrl);
+            addInsights();
             return;
         }
 
@@ -8189,6 +8197,7 @@ CourSys history: ${teachingText}${currentLabel}`;
         const request = getProfessorDisplayData(name, courseCode, "overall", { priority: 10 });
         withRmpSkeleton(pending, request).catch(() => null).then((data) => {
             if (!pending.isConnected) return;
+            addInsights(data?.professor);
             if (item) {
                 pending.remove();
                 addInstructorDistribution(row, item.profileUrl || data?.professor?.profileUrl);
@@ -8459,10 +8468,11 @@ CourSys history: ${teachingText}${currentLabel}`;
             instructor.replaceChildren(currentSection);
             const shown = new Set();
             for (const name of currentNames) {
-                const item = professors.find((entry) => rankedProfessorMatchesName(name, entry));
+                const matches = professors.filter((entry) => rankedProfessorMatchesName(name, entry));
+                const item = matches[0];
                 if (shown.has(item || name)) continue;
                 shown.add(item || name);
-                appendCurrentInstructor(currentSection, name, item, normalized);
+                appendCurrentInstructor(currentSection, name, item, normalized, matches.length > 1);
             }
         } else {
             instructor.replaceChildren();

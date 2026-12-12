@@ -139,7 +139,12 @@ async function start() {
       return item.locator('#dev-reload-button');
     }
 
-    await (await reloadButton()).waitFor({ timeout: 8000 });
+    // Chromium can reuse the previous worker when an unpacked build keeps
+    // the same version. Register the new worker before loading SFU pages.
+    const initialReload = await reloadButton();
+    await initialReload.waitFor({ timeout: 8000 });
+    await reloadDevExtension(context, initialReload);
+    if (closing) return;
     // Poll development sources because macOS file events can be unavailable
     // in a sandbox or when an editor replaces a file atomically.
     const poll = async () => {
@@ -172,7 +177,7 @@ async function start() {
       await context?.close();
       await queue;
     } finally {
-      if (temporary) await rm(profile, { recursive: true, force: true });
+      if (temporary) await rm(profile, { recursive: true, force: true, maxRetries: 5 });
     }
   }
 }
