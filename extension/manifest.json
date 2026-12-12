@@ -116,6 +116,7 @@
         "course-relations.js",
         "modules/prerequisites.js",
         "modules/calendar-prerequisites.js",
+        "ui/skeleton.js",
         "content.js",
         "sites/room-links.js"
       ],
@@ -158,6 +159,7 @@
         "course-relations.js",
         "modules/prerequisites.js",
         "modules/calendar-prerequisites.js",
+        "ui/skeleton.js",
         "content.js",
         "sites/room-links.js"
       ],
@@ -188,6 +190,7 @@
         "course-relations.js",
         "modules/prerequisites.js",
         "modules/calendar-prerequisites.js",
+        "ui/skeleton.js",
         "content.js",
         "sites/room-links.js"
       ],

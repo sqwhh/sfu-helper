@@ -63,7 +63,7 @@ test('mySchedule retries transient failures, caches tags without displaying them
  }, {cacheKey, savedMiss});
  await page.addStyleTag({path: path.join(ROOT, 'ui/skeleton.css')});
  await page.addStyleTag({path: path.join(ROOT, 'course-insights.css')});
- await modules(page, ['modules/course-data.js', 'modules/course-insights.js', 'content.js']);
+ await modules(page, ['ui/skeleton.js', 'modules/course-data.js', 'modules/course-insights.js', 'content.js']);
  const badge = page.locator('#instructor .sfu-rmp-rating-badge');
  await page.locator('#instructor .sfu-rmp-rating-badge.missing').waitFor({timeout: 7000});
  assert.ok(await page.evaluate(() => ratingRequests > 0), 'an old missing result must allow a new lookup');
@@ -89,7 +89,12 @@ test('mySchedule retries transient failures, caches tags without displaying them
  await page.evaluate(() => { document.documentElement.dataset.sfuHelperDarkReader = 'on'; });
  assert.notEqual(await skeletonFill(), lightFill);
  await page.waitForFunction(() => typeof releaseRmp === 'function');
+ await page.emulateMedia({reducedMotion: 'no-preference'});
+ await badge.evaluate(element => element.addEventListener('animationstart', event => {
+   if (event.animationName === 'sfu-content-in') window.badgeRevealed = true;
+ }));
  await page.evaluate(() => releaseRmp());
+ await page.waitForFunction(() => window.badgeRevealed, null, {timeout: 3000});
  await page.waitForFunction(() => document.querySelector('#instructor .sfu-rmp-rating-badge')?.textContent === '★4.5 D2.5');
  assert.match(await badge.getAttribute('href'), /\/professor\/101$/);
  assert.equal(await badge.getAttribute('aria-busy'), null);
@@ -530,14 +535,17 @@ test('Course R places chances by the rankings, expands a single list, and links 
  }, {calendarUrl, prerequisite});
  await page.addStyleTag({path: path.join(ROOT, 'ui/skeleton.css')});
  await page.addStyleTag({path: path.join(ROOT, 'course-insights.css')});
- await modules(page, ['data/coursediggers-map.js', 'modules/course-data.js', 'modules/course-insights.js', 'modules/prerequisites.js', 'content.js']);
+ await modules(page, ['ui/skeleton.js', 'data/coursediggers-map.js', 'modules/course-data.js', 'modules/course-insights.js', 'modules/prerequisites.js', 'content.js']);
  await page.locator('.sfu-course-r-pill').click();
 
  const card = page.getByRole('dialog', {name: 'Course professor ranking'});
  const rankingSkeleton = card.locator('.sfu-rmp-ranking-skeleton[data-sfu-rmp-skeleton]');
  await rankingSkeleton.waitFor();
  assert.equal(await card.locator('.sfu-course-hover-term').textContent(), 'Spring 2027');
- assert.equal(await rankingSkeleton.locator('.sfu-course-hover-prof-row').count(), 3);
+ assert.equal(await rankingSkeleton.locator('.sfu-course-hover-prof-row').count(), 10);
+ assert.equal(await rankingSkeleton.locator('.sfu-course-hover-sections > div').count(), 2);
+ assert.equal(await rankingSkeleton.locator('[data-loading-section]:visible').count(), 8);
+ assert.equal(await rankingSkeleton.locator('.t-think-text').textContent(), 'Loading professor rankings…');
  const loop = await rankingSkeleton.locator('.sfu-rmp-skeleton-shape').first().evaluate(element => {
   const animation = element.getAnimations().find(item => item.animationName === 'sfu-rmp-shimmer');
   animation.pause();
@@ -984,5 +992,56 @@ test('Course R shows independent two- and four-year season labels', async t => {
  assert.deepEqual(await history.locator('.sfu-course-season-status').allTextContents(),
   ['Every 2 years', 'No past record', 'Every 4 years']);
  assert.match(await history.locator('.sfu-course-next-offered').innerText(), new RegExp(`Spring ${year+2}`));
+ assert.deepEqual(errors, []);
+});
+
+test('Skeleton reveal cross-fades visible placeholders only and cleans up both layers', async t => {
+ const page = await browser.newPage();
+ t.after(() => page.close());
+ await page.addStyleTag({path: path.join(ROOT, 'ui/skeleton.css')});
+ await page.addScriptTag({path: path.join(ROOT, 'ui/skeleton.js')});
+ await page.evaluate(() => document.body.innerHTML = '<div id="slot"></div>');
+ const swap = delayed => page.evaluate(async delayed => {
+   const slot = document.querySelector('#slot');
+   slot.innerHTML = '<span class="sfu-skeleton-value sfu-skeleton-deferred"><i class="sfu-rmp-skeleton-shape"></i></span>';
+   if (delayed) await new Promise(resolve => slot.firstChild.addEventListener('animationstart', event => { if (event.target === slot.firstChild) resolve(); }));
+   slot.textContent = 'Ready';
+   await Promise.resolve();
+   const layers = [...document.querySelectorAll('.sfu-skeleton-transition')];
+   const directions = layers.map(el => getComputedStyle(el).animationDirection);
+   await Promise.all(document.getAnimations().map(animation => animation.finished));
+   return directions;
+ }, delayed);
+ assert.deepEqual(await swap(false), []);
+ assert.deepEqual(await swap(true), ['normal', 'reverse']);
+ assert.equal(await page.locator('.sfu-skeleton-transition').count(), 0);
+ await page.emulateMedia({reducedMotion: 'reduce'});
+ assert.deepEqual(await swap(true), []);
+});
+
+test('Planner reserves each semester and advances the loading status during storage writes', async t => {
+ const html = fs.readFileSync(path.join(ROOT, 'taken-courses.html'), 'utf8').replace(
+  '<script src="ui/taken-courses.js">', `<script>
+    localStorage.setItem("sfu-planner-semester-count", "4");
+    const readGate = Promise.withResolvers(), writeGate = Promise.withResolvers();
+    const storage = SFUSettingsStorage;
+    window.SFUSettingsStorage = {...storage,
+      get: async key => { await readGate.promise; return storage.get(key); },
+      set: async data => { await writeGate.promise; return storage.set(data); }
+    };
+   </script><script src="ui/taken-courses.js">`);
+ const {page,errors} = await mockPage(browser, 'taken-courses.html', {[K+'settings']: history}, html);
+ t.after(() => page.close());
+ const cards = page.locator('.sfu-semester-placeholder');
+ assert.equal(await cards.count(), 4);
+ await page.waitForSelector('.sfu-planner-stage [data-text="Loading semesters…"]', {timeout:3000});
+ await page.evaluate(() => readGate.resolve());
+ await page.waitForSelector('.sfu-planner-stage [data-text="Updating credits and GPA…"]', {timeout:3000});
+ const count = await cards.count();
+ assert.ok(count >= 3);
+ await page.evaluate(() => writeGate.resolve());
+ await page.waitForSelector('.semester-card', {timeout:3000});
+ assert.equal(await page.locator('.semester-card').count(), count);
+ assert.equal(await cards.count(), 0);
  assert.deepEqual(errors, []);
 });

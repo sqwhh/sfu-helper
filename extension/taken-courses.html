@@ -9,6 +9,7 @@
 <link href="ui/app-shell.css" rel="stylesheet"/>
 <link href="share-snapshot.css" rel="stylesheet"/>
 <link href="ui/skeleton.css" rel="stylesheet"/>
+<script src="ui/skeleton.js"></script>
 </head>
 <body data-app-page="courses"><a class="skip-link" href="#planner-tools">Skip to course planner</a>
 <main id="app">
@@ -98,14 +99,17 @@
 </div>
 </section>
 <section aria-live="polite" class="semester-list" id="semester-list">
-<div class="panel sfu-semester-placeholder sfu-skeleton-deferred" role="status" aria-label="Loading semesters">
+<div class="sfu-semester-loading sfu-skeleton-deferred">
+<span class="sfu-planner-stage" role="status">Loading semesters…</span>
+<div class="panel sfu-semester-placeholder" aria-hidden="true">
   <i class="sfu-rmp-skeleton-shape"></i>
   <i class="sfu-rmp-skeleton-shape"></i>
   <i class="sfu-rmp-skeleton-shape"></i>
 </div>
+</div>
 </section>
 <footer>
-<div id="status" role="status">Ready.</div>
+<div id="status" role="status"></div>
 <button class="ghost" id="close-page" type="button">Close tab</button>
 </footer>
 </main>

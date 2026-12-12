@@ -229,7 +229,9 @@
     if(known){bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax',String(progress.total));bar.setAttribute('aria-valuenow',String(progress.completed || 0));bar.querySelector('span').style.width=`${(progress.completed || 0)/progress.total*100}%`;}
     else{bar.removeAttribute('aria-valuenow');bar.querySelector('span').style.removeProperty('width');}
     if(count)count.textContent=known?`${progress.completed || 0}/${progress.total} terms`:'';
-    detail.textContent=progress.stage==='current'?'Checking the current section…':progress.stage==='history'?'Current outline has no course details or grading. Loading teaching history…':progress.stage==='sections'?`${progress.term} · ${progress.sectionsDone}/${progress.sectionsTotal} sections checked…`:progress.term?`Checking ${progress.term}…`:'Checking previous semesters…';
+    const label=progress.stage==='current'?'Checking the current section…':progress.stage==='history'?'Current outline has no course details or grading. Loading teaching history…':progress.stage==='sections'?`${progress.term} · ${progress.sectionsDone}/${progress.sectionsTotal} sections checked…`:progress.term?`Checking ${progress.term}…`:'Checking previous semesters…';
+    if(globalThis.sfuThinkingState)globalThis.sfuThinkingState(detail,label);
+    else detail.textContent=label;
   }
   function render(result,s){
     s.note.replaceChildren();s.note.className='helptext';s.note.removeAttribute('aria-busy');s.table.classList.add('sfu-outline-history-active');

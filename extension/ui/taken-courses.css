@@ -1864,3 +1864,11 @@ a:focus-visible {
   .selected-program-icon { width: 34px; height: 34px; }
   .program-card-action { grid-column: 2; justify-self: start; }
 }
+
+.sfu-semester-loading {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  gap: inherit;
+}
+.sfu-planner-stage { grid-column: 1 / -1; }

@@ -490,6 +490,18 @@ function setStatus(message) {
   if (status) status.textContent = message;
 }
 
+// Only remember the count so a cold storage read can reserve the previous grid.
+const semesterCountKey = "sfu-planner-semester-count";
+function showSemesterLoading(count, label) {
+  const grid = document.querySelector(".sfu-semester-loading");
+  if (!grid) return;
+  const stage = grid.querySelector(".sfu-planner-stage");
+  globalThis.sfuThinkingState?.(stage, label);
+  const card = grid.querySelector(".sfu-semester-placeholder");
+  while (grid.childElementCount > count + 1) grid.lastElementChild.remove();
+  while (grid.childElementCount < count + 1) grid.append(card.cloneNode(true));
+}
+
 async function loadSettings() {
   const stored = await SFUSettingsStorage.get(SETTINGS_KEY);
   const storedSettings = stored[SETTINGS_KEY] || {};
@@ -508,6 +520,8 @@ async function loadSettings() {
   settings.studentYearLevel = automaticProgress.yearLevel;
   settings.earnedCredits = creditSummary.earnedCredits;
   ensureSemesterRange();
+
+  showSemesterLoading(semesters.length, "Updating credits and GPA…");
 
   // Persist credit-derived standing so every extension surface shows the same year.
   if (
@@ -1358,6 +1372,7 @@ function render() {
   const gpaSummary = calculateGPA(allAttempts);
   updateGpaSummaryCard(gpaSummary);
 
+  try { localStorage.setItem(semesterCountKey, String(semesters.length)); } catch {}
   list.innerHTML = "";
   let attemptOffset = 0;
   semesters.forEach((semester) => {
@@ -1573,6 +1588,12 @@ function setupListeners() {
 async function init() {
   renderGradeDatalist();
   setupListeners();
+  let count = 2;
+  try {
+    const previous = Number(localStorage.getItem(semesterCountKey));
+    if (Number.isInteger(previous) && previous > 0 && previous <= 250) count = previous;
+  } catch {}
+  showSemesterLoading(count, "Loading semesters…");
   await loadSettings();
   render();
   setStatus("Ready. Changes save automatically.");
@@ -1580,6 +1601,6 @@ async function init() {
 
 init().catch(() => {
   document.querySelectorAll(".sfu-skeleton-value").forEach(value => value.replaceWith("—"));
-  document.querySelector(".sfu-semester-placeholder")?.remove();
+  document.querySelector(".sfu-semester-loading")?.remove();
   setStatus("Could not load course planner.");
 });
