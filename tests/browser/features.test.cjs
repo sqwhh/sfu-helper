@@ -14,6 +14,35 @@ for(const fixture of ['applied-mathematics-minor.html','computing-science-spring
 });
 const history={takenCoursesStartTerm:'2026-spring',takenCourseSemesters:[{termId:'2026-spring',courseRecords:[{course:'MATH152',grade:'A',credits:3,status:'Taken'}]},{termId:'2026-fall',courseRecords:[{course:'MATH152',grade:'C',credits:3,status:'Taken'},{course:'MBB222',grade:'F',credits:3,status:'Taken'},{course:'HIST102',grade:'A',credits:3,status:'Transfer'}]}]};
 test('Planner actual UI displays weighted GPA and earned-credit exclusions',async()=>{const {page,errors}=await mockPage(browser,'taken-courses.html',{[K+'settings']:history});await page.waitForFunction(()=>document.querySelector('#gpa-value')?.textContent==='2.00');assert.equal(await page.locator('#gpa-credits-count').innerText(),'6');assert.equal(await page.locator('#gpa-retake-excluded').innerText(),'1');assert.equal(await page.evaluate(()=>calculateEarnedCreditSummary().earnedCredits),6);assert.deepEqual(errors,[]);await page.close();});
+test('Planner grade picker opens on a saved grade, supports mouse, keyboard and clearing', async t => {
+ const {page,errors}=await mockPage(browser,'taken-courses.html',{[K+'settings']:history});
+ t.after(()=>page.close());
+ page.setDefaultTimeout(4000);
+ const field=page.locator('.course-record-row[data-course="MBB222"] .grade-input');
+ const list=page.getByRole('listbox',{name:'Grades'});
+ const saved=grade=>page.waitForFunction(grade=>__store['course-rmp-helper-v2:settings'].takenCourseSemesters
+  .flatMap(s=>s.courseRecords).find(r=>r.course==='MBB222').grade===grade,grade);
+ await field.click();
+ await list.waitFor();
+ assert.equal(await list.getByRole('option',{selected:true}).innerText(),'F');
+ await list.getByRole('option',{name:'B+',exact:true}).click();
+ await saved('B+');
+ await list.waitFor({state:'hidden'});
+ await field.click();
+ await field.press('ArrowDown');
+ await field.press('Enter');
+ await saved('B');
+ await field.click();
+ await field.press('Escape');
+ await list.waitFor({state:'hidden'});
+ await field.click();
+ await list.getByRole('option',{name:'Clear'}).click();
+ await saved('');
+ await field.click();
+ await list.getByRole('option',{name:'A-',exact:true}).click();
+ await saved('A-');
+ assert.deepEqual(errors,[]);
+});
 test('Planner invalid grade is cleared; a valid edit saves and recomputes',async()=>{const {page,errors}=await mockPage(browser,'taken-courses.html',{[K+'settings']:history});await page.waitForSelector('.grade-input');const row=page.locator('.course-record-row[data-course="MBB222"]');await row.locator('.grade-input').fill('A+++');await row.locator('.grade-input').press('Enter');await page.waitForFunction(()=>__store['course-rmp-helper-v2:settings'].takenCourseSemesters.flatMap(s=>s.courseRecords).find(r=>r.course==='MBB222').grade==='');await page.locator('.course-record-row[data-course="MBB222"] .grade-input').fill('A-');await page.locator('.course-record-row[data-course="MBB222"] .grade-input').press('Enter');await page.waitForFunction(()=>__store['course-rmp-helper-v2:settings'].takenCourseSemesters.flatMap(s=>s.courseRecords).find(r=>r.course==='MBB222').grade==='A-');assert.deepEqual(errors,[]);await page.close();});
 test('Settings actual UI exports JSON with metadata and pinned subjects',async()=>{const {page,errors}=await mockPage(browser,'settings.html',{[K+'settings']:history,[K+'subject-preferences']:{pinnedSubjects:['MBB','CMPT']}});await page.waitForSelector('#export-settings');const event=page.waitForEvent('download');await page.locator('#export-settings').click();const d=await event;const content=JSON.parse(fs.readFileSync(await d.path(),'utf8'));assert.equal(content.schemaVersion,'sfu-helper-settings-export/v1');assert.deepEqual(content.subjectPreferences.pinnedSubjects,['MBB','CMPT']);assert.deepEqual(errors,[]);await page.close();});
 test('Settings actual file import preserves theme; clear cache keeps APR/preferences',async()=>{const seed={[K+'settings']:{...history,theme:'dark'},[K+'academic-requirements']:{requirements:[{title:'test'}]},[K+'program-progress-preferences']:{test:{Stream:true}},[K+'rmp:test']:{cached:true}};const {page,errors}=await mockPage(browser,'settings.html',seed);page.on('dialog',d=>d.accept());await page.waitForSelector('#import-course-data-input',{state:'attached'});await page.locator('#import-course-data-input').setInputFiles({name:'courses.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:'sfu-helper-course-manager-export/v2',courseManager:{takenCourseSemesters:[{termId:'2026-fall',courseRecords:[{course:'MBB231',grade:'A',credits:3,status:'Taken'}]}]}}))});await page.waitForFunction(()=>__store['course-rmp-helper-v2:settings'].takenCourseSemesters[0]?.courseRecords?.[0]?.course==='MBB231');await page.locator('.advanced-panel > summary').click();await page.locator('#clear-cache').click();await page.waitForFunction(()=>!__store['course-rmp-helper-v2:rmp:test']);assert.equal(await page.evaluate(()=>__store['course-rmp-helper-v2:settings'].theme),'dark');assert.ok(await page.evaluate(()=>__store['course-rmp-helper-v2:academic-requirements']));assert.ok(await page.evaluate(()=>__store['course-rmp-helper-v2:program-progress-preferences']));assert.deepEqual(errors,[]);await page.close();});
@@ -320,7 +349,7 @@ test('Course R plots instructor scores and filters seat capacity by CourSys camp
   };
  }, nextSpring);
  await page.addStyleTag({path: path.join(ROOT, 'course-insights.css')});
- await modules(page, ['modules/course-data.js', 'modules/course-insights.js', 'modules/prerequisites.js', 'content.js']);
+ await modules(page, ['modules/course-data.js', 'modules/course-insights.js', 'modules/prerequisites.js', 'ui/snapshot-frame.js', 'content.js']);
  await page.locator('.sfu-course-r-pill').click();
  const capacity = page.locator('[data-course-card-section="capacity"]')
   .getByRole('region', {name: 'Seat capacity by semester'});
@@ -460,6 +489,7 @@ test('Course R plots instructor scores and filters seat capacity by CourSys camp
  await page.getByRole('button', {name: 'Copy Instructor scores by semester as image'}).click();
  await page.waitForFunction(() => window.copiedImage, null, {timeout: 5000});
  assert.ok(await page.evaluate(() => window.imageLabels.includes('CMPT 379  ·  D100  ·  Spring 2019')));
+ assert.ok(await page.evaluate(() => window.imageLabels.includes('Chrome extension')));
  assert.deepEqual(await page.evaluate(() => window.copiedImage), ['image/png', true, true, true]);
  await page.getByRole('button', {name: 'Close course ranking'}).click();
  await page.locator('#courses tbody tr td').last().evaluate(cell => { cell.textContent = '—'; });
@@ -563,6 +593,16 @@ test('Course R places chances by the rankings, expands a single list, and links 
  const prerequisiteSection = card.locator('.sfu-course-card-body > [data-course-card-section="prerequisites"]');
  await prerequisiteSection.getByRole('status', {name: 'Checking prerequisites'}).waitFor();
  const prerequisiteFrame = await prerequisiteSection.elementHandle();
+ const plannerButton = await card.locator('.sfu-plan-row button').first().elementHandle();
+ await plannerButton.evaluate(node => {
+  node.focus({preventScroll:true});
+  window.revealedSections = [];
+  document.addEventListener('animationstart', event => {
+   if (event.animationName === 'sfu-content-in' && event.target.closest('#sfu-course-hover-card')) {
+    revealedSections.push(event.target.dataset.courseCardSection || event.target.className);
+   }
+  });
+ });
  const frameStyle = () => prerequisiteSection.evaluate(element => {
   const {borderTopWidth, borderRadius, padding, backgroundColor} = getComputedStyle(element);
   return [borderTopWidth, borderRadius, padding, backgroundColor];
@@ -575,6 +615,9 @@ test('Course R places chances by the rankings, expands a single list, and links 
  const bottom = sections.locator('.sfu-course-hover-section').filter({has: page.getByText('Bottom 5', {exact: true})});
  const group = card.getByRole('group', {name: 'Rank professors by'});
  await bottom.waitFor();
+ await page.waitForFunction(() => revealedSections.includes('rankings'),null,{timeout:3000});
+ assert.ok(await plannerButton.evaluate(node=>node.isConnected && document.activeElement===node));
+ assert.ok(await page.evaluate(()=>!revealedSections.some(name=>['prerequisites','planner'].includes(name) || name.includes('sfu-course-card-body'))));
  assert.equal(await card.locator('.sfu-course-hover-term').textContent(), 'Spring 2027');
  const selectedSemester = card.getByRole('button', {name: /^Spring 2027 · .*No score$/, pressed: true});
  assert.equal(await selectedSemester.count(), 1);
@@ -697,6 +740,10 @@ test('Course R places chances by the rankings, expands a single list, and links 
  const courseDiggers = card.locator('[data-course-card-section="coursediggers"]');
  const details = courseDiggers.locator('.sfu-course-insight-heading a');
  assert.equal(await details.innerText(), 'CourseDiggers ↗');
+ assert.equal(await courseDiggers.locator('.sfu-cd-title img').evaluate(async img => {
+  await img.decode();
+  return img.naturalWidth > 0 && img.width === 18;
+ }), true);
  assert.match(await details.getAttribute('href'), /^https:\/\/(www\.)?coursediggers\.com\//);
  assert.equal(await courseDiggers.getByText('View details ↗').count(), 0);
  const sectionOrder = () => card.locator('.sfu-course-card-body > div').evaluateAll(nodes => nodes.map(node => node.dataset.courseCardSection));
@@ -707,7 +754,7 @@ test('Course R places chances by the rankings, expands a single list, and links 
  const visibleSections = card.locator('.sfu-course-card-body > :visible');
  assert.ok((await gapsBetween(visibleSections)).every(gap => gap === 10));
  await pencil.click();
- assert.deepEqual(await gapsBetween(editor.locator('ol > li')), [4, 4, 4, 4, 4, 4, 4, 4]);
+ assert.deepEqual(await gapsBetween(editor.locator('ol > li')), [4, 4, 4, 4, 4, 4, 4, 4, 4]);
  const capacityToggle = editor.getByRole('checkbox', {name: 'Seat capacity by semester'});
  const capacityPanel = card.locator('[data-course-card-section="capacity"]');
  await capacityToggle.uncheck();
@@ -1044,4 +1091,80 @@ test('Planner reserves each semester and advances the loading status during stor
  assert.equal(await page.locator('.semester-card').count(), count);
  assert.equal(await cards.count(), 0);
  assert.deepEqual(errors, []);
+});
+
+test('Course R adds the displayed course to a future semester in Course Planner', async t => {
+ const {worker,extensionSender}=require('../helpers/worker.cjs');
+ const backend=worker();
+ const {key,upcomingTerms}=backend.c.SFUSettingsStorage;
+ const [first,second]=upcomingTerms();
+ const read=()=>backend.send({type:'SFU_STORAGE_GET',keys:[key]},extensionSender);
+ await backend.send({type:'SFU_STORAGE_SET',revision:(await read()).revision,data:{[key]:{
+  takenCourseSemesters:[{termId:first,courseRecords:[{course:'MATH152',status:'Planned'}]}]
+ }}},extensionSender);
+ const seed={[K+'course-professor-rankings-v19-instructor-forecast:CMPT379:overall']:{
+  savedAt:Date.now(),data:{professors:[],fullData:true,rankingScope:'overall'}
+ }};
+ const html='<div id="flip_area"><div class="course_box"><h4 class="course_title">CMPT 379</h4></div></div>';
+ const {page,errors}=await mockPage(browser,'term.html',seed,html,'https://myschedule.erp.sfu.ca');
+ t.after(()=>page.close());
+ page.setDefaultTimeout(5000);
+ await page.exposeFunction('plannerMessage',message=>backend.send(message));
+ await page.evaluate(()=>{
+  const send=chrome.runtime.sendMessage;
+  chrome.runtime.sendMessage=(message,cb)=>['SFU_STORAGE_GET','SFU_PLAN_COURSE'].includes(message.type)
+   ? plannerMessage(message) : send(message,cb);
+ });
+ await page.addStyleTag({path:path.join(ROOT,'course-insights.css')});
+ await modules(page,['modules/course-data.js','modules/course-insights.js','modules/prerequisites.js','ui/snapshot-frame.js','content.js']);
+ await page.locator('.sfu-course-r-pill').click();
+ const panel=page.locator('[data-course-card-section="planner"]');
+ await panel.waitFor();
+ const rows=panel.locator('.sfu-plan-row');
+ assert.equal(await rows.count(),3);
+ assert.ok(await rows.evaluateAll(nodes=>{
+  const [a,b,c]=nodes.map(node=>node.getBoundingClientRect());
+  return a.left>b.left && b.left>c.left && a.top===b.top && b.top===c.top;
+ }));
+ await panel.getByRole('link',{name:/Course Planner/i}).click();
+ assert.ok(await page.evaluate(()=>__messages.some(m=>m.type==='SFU_HELPER_OPEN_EXTENSION_PAGE' && m.page==='taken-courses.html')));
+ assert.match(await rows.first().innerText(),/MATH\s152/);
+ await rows.nth(1).getByRole('button',{name:/Add CMPT 379/}).click();
+ const remove=rows.nth(1).getByRole('button',{name:/Remove CMPT 379/});
+ await remove.waitFor();
+ assert.match(await rows.nth(1).locator('span').innerText(),/^CMPT\s379$/);
+ const stored=(await read()).data[key];
+ assert.equal(stored.takenCourseSemesters.find(s=>s.termId===second).courseRecords[0].status,'Planned');
+ await page.setViewportSize({width:320,height:800});
+ assert.ok(await panel.evaluate(node=>node.scrollWidth<=node.clientWidth));
+ const planner=await mockPage(browser,'taken-courses.html',{[key]:stored});
+ t.after(()=>planner.page.close());
+ const row=planner.page.locator('.course-record-row[data-course="CMPT379"]');
+ assert.equal(await row.locator('.status-input').inputValue({timeout:4000}),'Planned');
+ await remove.click();
+ await rows.nth(1).getByRole('button',{name:/Add CMPT 379/}).waitFor();
+ const after=(await read()).data[key];
+ assert.equal(after.takenCourseSemesters.find(s=>s.termId===second).courseRecords.length,0);
+ assert.ok(!after.takenCourses.includes('CMPT379'));
+ assert.ok(after.takenCourses.includes('MATH152'));
+ assert.deepEqual([...errors,...planner.errors],[]);
+});
+
+test('CourSys restores rows when startup settings stall and applies a late filter',async t=>{
+ const html='<table id="courses"><thead><tr><th>Course</th></tr></thead><tbody><tr><td>CMPT 120</td></tr><tr><td>CMPT 225</td></tr></tbody></table>';
+ const {page,errors}=await mockPage(browser,'browse/',{},html,'https://coursys.sfu.ca');
+ t.after(()=>page.close());
+ await page.addStyleTag({path:path.join(ROOT,'sites/coursys-taken-start.css')});
+ await modules(page,[]);
+ await page.evaluate(()=>{
+  SFUSettingsStorage.readTakenCodes=()=>new Promise(resolve=>window.resolveFilter=resolve);
+ });
+ await modules(page,['sites/coursys-taken-start.js']);
+ const first=page.locator('#courses tbody tr').first();
+ assert.equal(await first.isVisible(),false);
+ await first.waitFor({state:'visible',timeout:2500});
+ await page.evaluate(()=>resolveFilter({takenCourses:['CMPT120']}));
+ await first.waitFor({state:'hidden',timeout:1500});
+ assert.ok(await page.locator('#courses tbody tr').last().isVisible());
+ assert.deepEqual(errors,[]);
 });

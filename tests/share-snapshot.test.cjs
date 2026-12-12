@@ -2,7 +2,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),{context,pageScript,plain}=require('./helpers/runtime.cjs');
 const fixture=`<html><body><div class="active-term-label">2027 Spring</div><div class="reg_legend">
 <div class="course_box"><div class="legend_table computer-only"><div class="course_header bc3"><div class="header_cell"><h4 class="course_title">CMPT 354<button data-sfu-helper-ui>R</button></h4><div><span class="mobileNUmber">1-</span>Database Systems I</div><div id="hoursInLegend">Tue 2:30 PM<br>Thu 3:30 PM</div></div></div><div class="selection_row"><table><tr><td class="legendSelect is-checked"></td><td><strong class="type_block">LEC D100</strong><span class="course_state">Wait Listed - Pos: 36</span><span class="crn_value">4363</span><span class="seatText">131/141</span><span class="waitText">55/300</span></td><td><div class="campus_block">Burnaby</div><div title="Instructor">Martin Ester</div><div class="credits_block">3.0 Units</div></td></tr><tr><td><strong class="type_block">TUT D101</strong><span class="course_state">Enrolled</span><span class="crn_value">4364</span><span class="seatText">20/30</span><span class="waitTextNoColor">0/10</span></td><td></td></tr></table></div></div></div></div><div>Student number PRIVATE_12345 / PRIVATE_NAME</div></body></html>`;
-function runtime(html=fixture){const r=context(html);r.load('share-snapshot.js');return r;}
+function runtime(html=fixture){const r=context(html);r.load('ui/snapshot-frame.js');r.load('share-snapshot.js');return r;}
 function canvasStub(r,{fail=false}={}) {
   const texts=[],shapes=[],ctx={font:'13px Arial',scale(){},fillRect(){},beginPath(){},roundRect(x,y,w,h){shapes.push({x,y,w,h})},fill(){if(shapes.length)shapes[shapes.length-1].color=this.fillStyle},measureText(s){return {width:String(s).length*6}},fillText(s,x,y){texts.push({s:String(s),x,y})}};
   ctx.createLinearGradient=(x0,y0,x1,y1)=>{
@@ -178,4 +178,26 @@ test('Enrollment PNGs fade each course header vertically from the course color t
  texts.length=0;shapes.length=0;
  m.courses.push({...m.courses[0],course:'CMPT 303',color:'#a5d6a7'});
  api.renderCanvas(m);checkHeader(m.courses[0],'3 units');
+});
+
+test('All PNG layouts use one branded header in both themes',()=>{
+ const r=runtime(),{texts,shapes}=canvasStub(r),api=r.c.SFUShareSnapshot;
+ const single=api.enrollmentModel(r.c.document), overview=plain(single);
+ overview.courses.push({...overview.courses[0],course:'CMPT 303'});
+ const grades=api.gradesModel('Fall 2026',[{course:'CMPT201',credits:3,grade:'A'}]);
+ for(const model of [single,overview,grades])for(const theme of ['light','dark']){
+  texts.length=shapes.length=0;
+  const canvas=api.renderCanvas(model,r.c.document,theme);
+  const brands=texts.filter(t=>t.s==='SFU Helper');
+  assert.equal(brands.length,1);
+  assert.equal(brands[0].y,24);
+  const captions=texts.filter(t=>t.s==='Chrome extension');
+  assert.equal(captions.length,1);
+  assert.ok(captions[0].y>brands[0].y && captions[0].y<64);
+  assert.ok(captions[0].x>canvas.width/2-150);
+  assert.ok(brands[0].x>canvas.width/2-150);
+  assert.ok(shapes.some(s=>s.color==='#b4232a' && s.x===brands[0].x-23 && s.y===10));
+  assert.ok(texts.some(t=>t.s===model.term && t.y===24));
+  assert.ok(shapes.some(s=>s.color===(theme==='dark'?'#1b202b':'#fff')));
+ }
 });

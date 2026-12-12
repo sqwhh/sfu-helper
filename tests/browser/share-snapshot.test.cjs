@@ -3,12 +3,12 @@ const {test,before,after}=require('node:test'),assert=require('node:assert/stric
 let browser;
 before(async()=>browser=await chromium.launch({headless:true,...(process.env.SFU_TEST_CHROMIUM_PATH?{executablePath:process.env.SFU_TEST_CHROMIUM_PATH}:{})}));
 after(async()=>browser?.close());
-const html=`<html><body><div class="active-term-label">2027 Spring</div><div class="reg_legend"><div class="course_box"><div class="legend_table computer-only"><div class="course_header bc1" role="checkbox" onclick="window.pinCount=(window.pinCount||0)+1"><div class="header_cell"><h4 class="course_title">CMPT 303<button data-sfu-helper-ui>R</button></h4><div><span class="mobileNUmber">1-</span>Operating Systems</div><div id="hoursInLegend">Wed 1:30–2:20 PM</div></div></div><div class="selection_row"><table><tr><td class="legendSelect is-checked"></td><td><strong class="type_block">LEC D100</strong><span class="course_state">Wait Listed - Pos: 57</span><span class="crn_value">4356</span><span class="seatText">135/150</span><span class="waitText">74/300</span></td><td><div class="credits_block">3.0 Units</div></td></tr></table></div></div></div></div><div class="bottom-buttons noprint"><div><button class="mdl-button mdl-js-button">Print</button><span id="createShareLink"><button class="mdl-button mdl-js-button">Share</button></span></div></div></body></html>`;
+const html=`<html><meta charset="utf-8"><body><div class="active-term-label">2027 Spring</div><div class="reg_legend"><div class="course_box"><div class="legend_table computer-only"><div class="course_header bc1" role="checkbox" onclick="window.pinCount=(window.pinCount||0)+1"><div class="header_cell"><h4 class="course_title">CMPT 303<button data-sfu-helper-ui>R</button></h4><div><span class="mobileNUmber">1-</span>Operating Systems</div><div id="hoursInLegend">Wed 1:30–2:20 PM</div></div></div><div class="selection_row"><table><tr><td class="legendSelect is-checked"></td><td><strong class="type_block">LEC D100</strong><span class="course_state">Wait Listed - Pos: 57</span><span class="crn_value">4356</span><span class="seatText">135/150</span><span class="waitText">74/300</span></td><td><div class="credits_block">3.0 Units</div></td></tr></table></div></div></div></div><div class="bottom-buttons noprint"><div><button class="mdl-button mdl-js-button">Print</button><span id="createShareLink"><button class="mdl-button mdl-js-button">Share</button></span></div></div></body></html>`;
 async function schedule(seed={}) {
  const result=await mockPage(browser,'share.html',seed,html,'https://myschedule.erp.sfu.ca');
  await result.page.context().grantPermissions(['clipboard-read','clipboard-write']);
  await result.page.addStyleTag({url:'https://myschedule.erp.sfu.ca/share-snapshot.css'});
- await modules(result.page,['share-snapshot.js','sites/myschedule-share.js']);
+ await modules(result.page,['ui/snapshot-frame.js','share-snapshot.js','sites/myschedule-share.js']);
  await result.page.waitForSelector('.sfu-share-copy');return result;
 }
 async function imageInfo(page){return page.evaluate(async()=>{const item=(await navigator.clipboard.read())[0];const blob=await item.getType('image/png');const image=await createImageBitmap(blob);return {type:blob.type,size:blob.size,width:image.width,height:image.height}});}
@@ -74,7 +74,7 @@ test('Semester difficulty uses cached course evidence, refreshes on reopen and r
  t.after(()=>page.close());
  await page.addStyleTag({url:'https://myschedule.erp.sfu.ca/share-snapshot.css'});
  await modules(page,['data/coursediggers-map.js','modules/course-data.js','modules/course-insights.js','modules/prerequisites.js','content.js',
-  'share-snapshot.js','modules/semester-difficulty.js','sites/myschedule-share.js']);
+  'ui/snapshot-frame.js','share-snapshot.js','modules/semester-difficulty.js','sites/myschedule-share.js']);
  await page.locator('.course_box').first().locator('.credits_block').evaluate(node=>{
   const instructor=document.createElement('span');
   instructor.title='Instructor';

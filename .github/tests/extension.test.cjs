@@ -63,6 +63,22 @@ test('The installed extension adds working page controls and applies settings fr
   const on = toggle.getByRole('button', { name: 'On', exact: true });
   const off = toggle.getByRole('button', { name: 'Off', exact: true });
   await toggle.getByRole('button', { name: 'On', exact: true, pressed: true }).waitFor();
+  assert.equal(await popup.locator('[data-control="displayMode"], [data-control="takenCoursesHideEnabled"]').count(), 0);
+  const theme = popup.getByRole('group', { name: 'Extension theme' });
+  await popup.emulateMedia({ colorScheme: 'light' });
+  await theme.getByRole('button', { name: 'Dark' }).click();
+  await popup.waitForFunction(async () => (await SFUSettingsStorage.read()).theme === 'dark');
+  await popup.reload();
+  await theme.getByRole('button', { name: 'Dark', pressed: true }).waitFor();
+  assert.equal(await popup.locator('html').getAttribute('data-theme'), 'dark');
+  await theme.getByRole('button', { name: 'Light' }).click();
+  await popup.locator('html[data-theme="light"]').waitFor();
+  await theme.getByRole('button', { name: 'Auto' }).click();
+  await popup.emulateMedia({ colorScheme: 'dark' });
+  await popup.locator('html[data-theme="dark"]').waitFor();
+  await popup.getByRole('group', { name: 'SFU dark mode' }).getByRole('button', { name: 'Off', pressed: true }).waitFor();
+  assert.ok(await popup.locator('.student-tool-icon').evaluateAll(icons =>
+    icons.length === 2 && icons.every(icon => icon.getBBox().width > 0)));
   const footer = popup.locator('.popup-footer');
   assert.ok(await popup.evaluate(() => document.scrollingElement.scrollHeight <= innerHeight),
     'The whole popup fits within the action popup height limit');
@@ -295,4 +311,69 @@ test('Crowdmark course export navigates offline fixtures and places PDFs in orde
   assert.equal(report.complete, true);
   assert.equal(report.teacherMarks, false);
   assert.deepEqual(report.works.map(work => work.pages), [1, 1]);
+});
+
+test('A CourSys refresh during development reload recovers the table and saved dark mode', {timeout:30000}, async t => {
+  const { reloadDevExtension } = require('../../scripts/dev-extension.cjs');
+  const context = await launch('');
+  t.after(() => context.close());
+  context.setDefaultTimeout(6000);
+  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  await worker.evaluate(() => chrome.storage.local.set({'course-rmp-helper-v2:settings': {sfuDarkModeEnabled:true}}));
+  await context.route(/^https?:/, route => route.request().url() === courSysUrl
+    ? route.fulfill({contentType:'text/html', body:testPages.get(courSysUrl)}) : route.abort());
+  const page = context.pages()[0];
+  const ready = async () => {
+    await page.locator('html[data-sfu-helper-dark-reader="on"] #courses tbody .sfu-course-r-pill').first().waitFor();
+    assert.equal(await page.locator('html').getAttribute('data-sfu-coursys-taken-pending'),null);
+  };
+  await page.goto(courSysUrl + '#!subject=CMPT');
+  await ready();
+  const dev = await context.newPage();
+  await dev.goto('chrome://extensions/');
+  const toggle = dev.locator('extensions-toolbar #devMode');
+  if (await toggle.getAttribute('aria-checked') !== 'true') await toggle.click();
+  const button = dev.locator('extensions-item').filter({hasText:'SFU Helper'}).locator('#dev-reload-button');
+  await reloadDevExtension(context, {
+    evaluate: fn => button.evaluate(fn),
+    async click(options) {
+      await button.click(options);
+      await page.reload();
+    }
+  });
+  await ready();
+  assert.equal(page.url(),courSysUrl + '#!subject=CMPT');
+});
+
+test('Dev opens HTTP SFU calendar links on HTTPS with program progress', {timeout: 15000}, async t => {
+  const { upgradeCalendarNavigation } = require('../../scripts/dev-extension.cjs');
+  const context = await launch('');
+  t.after(() => context.close());
+  context.setDefaultTimeout(5000);
+  await context.addInitScript(upgradeCalendarNavigation);
+  const url = 'http://www.sfu.ca/students/calendar/2027/spring/programs/computing-science/major/bachelor-of-science-or-bachelor-of-arts.html?view=program#requirements';
+  const secure = url.replace('http:', 'https:');
+  await context.route(/^https?:/, route => route.request().resourceType() === 'document'
+    ? route.fulfill({contentType:'text/html',body:fixture('computing-science-spring.html')})
+    : route.abort());
+  const page = context.pages()[0];
+  await page.goto(url, {waitUntil:'commit'});
+  await page.waitForURL(secure);
+  await page.locator('#sfu-program-progress').waitFor();
+  assert.ok(await page.locator('.sfu-program-course-status').count() > 0);
+
+  const worker = context.serviceWorkers()[0];
+  const background = selector => page.locator(selector).first().evaluate(node => getComputedStyle(node).backgroundColor);
+  const badge = '.sfu-program-course-status[data-state="remaining"]';
+  const pill = '.course .sfu-course-r-pill';
+  const setDark = enabled => worker.evaluate(value =>
+    chrome.storage.local.set({'course-rmp-helper-v2:settings': {sfuDarkModeEnabled:value}}),enabled);
+  await setDark(true);
+  await page.locator('html[data-sfu-helper-dark-reader="on"]').waitFor();
+  assert.equal(await background(badge), 'rgb(48, 53, 57)');
+  assert.equal(await background(pill), 'rgb(118, 49, 55)');
+  await setDark(false);
+  await page.locator('html[data-sfu-helper-dark-reader="off"]').waitFor();
+  assert.equal(await background(badge), 'rgb(240, 243, 245)');
+  assert.equal(await background(pill), 'rgb(181, 18, 27)');
 });

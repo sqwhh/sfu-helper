@@ -320,9 +320,7 @@ function compareTermIds(a, b) {
 }
 
 function currentTermId(date = new Date()) {
-  const month = date.getMonth();
-  const term = month < 4 ? "spring" : month < 8 ? "summer" : "fall";
-  return makeTermId(date.getFullYear(), term);
+  return SFUSettingsStorage.plannerTerm(0, date);
 }
 
 function deriveAutomaticStudyProgress(earnedCredits = 0) {
@@ -796,10 +794,90 @@ async function clearAll() {
 const GRADE_OPTIONS = ["", "A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D", "F", "P", "CR", "N", "W", "WD", "AU", "IP"];
 const VALID_GRADE_VALUES = new Set(GRADE_OPTIONS.filter(Boolean).map((grade) => normalizeGrade(grade)));
 
-function renderGradeDatalist() {
+function setupGradePicker() {
   const list = document.getElementById("grade-options-list");
-  if (!list) return;
-  list.innerHTML = GRADE_OPTIONS.filter(Boolean).map((grade) => `<option value="${grade}"></option>`).join("");
+  const rows = document.getElementById("semester-list");
+  if (!list || !rows) return;
+  list.innerHTML = GRADE_OPTIONS.map((grade, i) =>
+    `<div role="option" id="grade-option-${i}" data-grade="${grade}">${grade || "Clear"}</div>`
+  ).join("");
+  let input = null;
+  let active = -1;
+
+  function close() {
+    if (!input) return;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+    input = null;
+    list.hidePopover();
+  }
+
+  function highlight(index) {
+    active = (index + GRADE_OPTIONS.length) % GRADE_OPTIONS.length;
+    const option = list.children[active];
+    list.querySelector(".active")?.classList.remove("active");
+    option.classList.add("active");
+    input.setAttribute("aria-activedescendant", option.id);
+    option.scrollIntoView({block: "nearest"});
+  }
+
+  function positionList() {
+    const rect = input.getBoundingClientRect();
+    const below = window.innerHeight - rect.bottom;
+    const above = below < 240 && rect.top > below;
+    list.style.left = Math.max(4, Math.min(rect.left, window.innerWidth - 108)) + "px";
+    list.style.maxHeight = Math.min(232, (above ? rect.top : below) - 10) + "px";
+    list.style.top = above ? "auto" : rect.bottom + 4 + "px";
+    list.style.bottom = above ? window.innerHeight - rect.top + 4 + "px" : "auto";
+  }
+
+  function open(field) {
+    close();
+    input = field;
+    positionList();
+    for (const option of list.children) {
+      option.setAttribute("aria-selected", String(option.dataset.grade === input.value));
+    }
+    list.showPopover();
+    input.setAttribute("aria-expanded", "true");
+    highlight(Math.max(0, GRADE_OPTIONS.indexOf(input.value)));
+  }
+
+  function choose(grade) {
+    const field = input;
+    close();
+    field.value = grade;
+    field.dispatchEvent(new Event("change", {bubbles: true}));
+  }
+
+  list.addEventListener("mousedown", event => event.preventDefault());
+  list.addEventListener("click", event => {
+    const option = event.target.closest("[data-grade]");
+    if (input && option) choose(option.dataset.grade);
+  });
+  rows.addEventListener("click", event => {
+    if (event.target.matches(".grade-input")) input === event.target ? close() : open(event.target);
+  });
+  rows.addEventListener("keydown", event => {
+    if (!event.target.matches(".grade-input")) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!input) open(event.target);
+      else highlight(active + (event.key === "ArrowDown" ? 1 : -1));
+    } else if (input && event.key === "Enter") {
+      event.preventDefault();
+      choose(GRADE_OPTIONS[active]);
+    } else if (event.key === "Escape") close();
+  });
+  rows.addEventListener("input", close);
+  rows.addEventListener("focusout", close);
+  window.addEventListener("resize", close);
+  document.addEventListener("scroll", event => {
+    if (!input || event.target === list) return;
+    const rect = input.getBoundingClientRect();
+    if (rect.bottom <= 0 || rect.top >= window.innerHeight) close();
+    else positionList();
+  }, true);
 }
 
 function makeEmptyCourseRecord() {
@@ -1136,7 +1214,7 @@ function createCourseRecordRow(semester, record = makeEmptyCourseRecord(), { dra
       <input class="credits-input" type="number" min="0" max="30" step="0.5" placeholder="3" value="${escapeHtml(creditsText)}" aria-label="Credits">
     </label>
     <label class="course-record-field course-record-grade">
-      <input class="grade-input" type="text" list="grade-options-list" inputmode="text" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="A-" value="${escapeHtml(grade)}" aria-label="Grade">
+      <input class="grade-input" type="text" role="combobox" aria-expanded="false" aria-controls="grade-options-list" inputmode="text" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="A-" value="${escapeHtml(grade)}" aria-label="Grade">
     </label>
     <button class="remove-record" type="button" aria-label="Remove course row">×</button>
   `;
@@ -1552,6 +1630,7 @@ function setupListeners() {
   });
 
   document.getElementById("semester-list")?.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented) return;
     const row = event.target.closest?.(".course-record-row");
     if (!row) return;
     const isCourseInput = !!event.target.closest?.(".course-input");
@@ -1586,7 +1665,7 @@ function setupListeners() {
 }
 
 async function init() {
-  renderGradeDatalist();
+  setupGradePicker();
   setupListeners();
   let count = 2;
   try {

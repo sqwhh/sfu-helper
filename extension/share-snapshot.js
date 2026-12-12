@@ -1,4 +1,4 @@
-/* Local-only, allowlisted data -> mySchedule-style PNG. No page capture or network. */
+/* Local-only, allowlisted data -> branded PNG. No page capture or network. */
 (function (root) {
   'use strict';
   if (root.SFUShareSnapshot) return;
@@ -83,14 +83,14 @@
       return rows;
     });
   }
-  function drawInstructors(rows, x, y, size, round, label) {
+  function drawInstructors(rows, x, y, size, round, label, palette) {
     rows.forEach(({line,pillOffset,pills},index) => {
       const top = y+index*INSTRUCTOR_LINE_HEIGHT;
-      if (line) label(line,x,top+2,size,false,'#394353');
+      if (line) label(line,x,top+2,size,false,palette.muted);
       for (const pill of pills) {
         const left = x+pillOffset+pill.x;
         round(left,top+1,pill.width,13,6.5,pill.color+'32');
-        label(pill.label,left+pill.textInset,top+3,9,true,'#566171');
+        label(pill.label,left+pill.textInset,top+3,9,true,palette.muted);
       }
     });
   }
@@ -241,19 +241,27 @@
     return {kind:'grades',term:clean(term),courses,gpa:number(summary.gpa),gpaCredits:number(summary.gpaCredits),createdAt:new Date().toISOString()};
   }
 
-  function courseHeaderFill(ctx, top, height, color) {
+  function statusColors(status, palette) {
+    if (status === 'Wait Listed') return palette.dark ? ['#382f24','#ffc36b'] : ['#fff4df','#936215'];
+    if (status === 'Enrolled') return palette.dark ? ['#203632','#70dcb0'] : ['#eaf6ee','#28744e'];
+    return [palette.inset,palette.muted];
+  }
+
+  function courseHeaderFill(ctx, top, height, color, palette) {
+    // Blend a translucent course tint over dark panels.
+    const tint = palette.dark ? color + '40' : color;
     const fill = ctx.createLinearGradient(0, top, 0, top + height);
-    fill.addColorStop(0, color);
-    fill.addColorStop(0.38, color);
-    fill.addColorStop(1, '#fff');
+    fill.addColorStop(0, tint);
+    fill.addColorStop(0.38, tint);
+    fill.addColorStop(1, palette.dark ? color + '00' : palette.panel);
     return fill;
   }
 
-  function renderOverviewCanvas(model, doc) {
-    const W=1200,SCALE=2,PAD=24,GAP=16,CW=(W-PAD*2-GAP*2)/3,IN=CW-32;
+  function renderOverviewCanvas(model, doc, palette) {
+    const W=1200,PAD=24,GAP=16,CW=(W-PAD*2-GAP*2)/3,IN=CW-32;
     const canvas=doc.createElement('canvas'),ctx=canvas.getContext('2d');
     if(!ctx)throw Error('Image rendering is unavailable.');
-    const font=(size=13,bold=false)=>{ctx.font=`${bold?'600':'400'} ${size}px Arial, Helvetica, sans-serif`;};
+    const font=(size=13,bold=false)=>{ctx.font=`${bold?'600':'400'} ${size}px system-ui`;};
     function wrap(value,width,size=12){
       font(size);const out=[];let line='';
       for(const word of String(value || '').split(/\s+/).filter(Boolean)){
@@ -284,7 +292,7 @@
       const items=prepared.slice(i,i+3),header=66+Math.max(...items.map(p=>p.title.length))*18;
       rows.push({items,header,height:Math.max(...items.map(p=>p.height+header-(66+p.title.length*18)))});
     }
-    const cardsEnd=148+rows.reduce((n,row)=>n+row.height+GAP,0);
+    const cardsEnd=102+rows.reduce((n,row)=>n+row.height+GAP,0);
     const events=schedule.events;
     const days=events.some(e=>e.day>=5)?DAYS:DAYS.slice(0,5);
     const first=events.length?Math.min(8*60,Math.floor(Math.min(...events.map(e=>e.start))/60)*60):8*60;
@@ -293,56 +301,54 @@
     const scheduleHeight=events.length?gridHeight+106:106;
     const H=cardsEnd+scheduleHeight+106;
     if(H>15000)throw Error('Too many courses for one PNG. Share fewer courses at a time.');
-    canvas.width=W*SCALE;canvas.height=H*SCALE;ctx.scale(SCALE,SCALE);ctx.textBaseline='top';
     const rect=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h);};
     const round=(x,y,w,h,r,color)=>{ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=color;ctx.fill();};
-    const label=(v,x,y,size=12,bold=false,color='#26313f')=>{font(size,bold);ctx.fillStyle=color;ctx.fillText(String(v),x,y);};
+    const label=(v,x,y,size=12,bold=false,color=palette.text)=>{font(size,bold);ctx.fillStyle=color;ctx.fillText(String(v),x,y);};
     const right=(v,x,y,size=12,bold=false,color)=>{font(size,bold);label(v,x-ctx.measureText(v).width,y,size,bold,color);};
     const fit=(v,width,size=12)=>{font(size);let s=String(v);while(s && ctx.measureText(s+'…').width>width)s=s.slice(0,-1);return s===String(v)?s:s+'…';};
-    rect(0,0,W,H,'#f3f5f8');round(PAD,22,46,30,5,'#a6192e');label('SFU',PAD+7,28,18,true,'#fff');label('mySchedule',82,24,23,false,'#a6192e');
-    right(model.term,W-PAD,27,17,true);right('SCHEDULE & COURSE STATISTICS',W-PAD,51,10,true,'#85909f');
-    label('MY COURSES',PAD,83,11,true,'#7d8795');
+    SFUSnapshotFrame.draw(canvas,W,H,PAD,model.term,'Schedule & course statistics',palette);
     const known=model.courses.every(c=>c.units!==null),units=model.courses.reduce((n,c)=>n+(c.units||0),0);
     const enrolled=model.courses.filter(c=>courseStatus(c)==='Enrolled').length,wait=model.courses.filter(c=>courseStatus(c)==='Wait Listed').length;
-    label(`${model.courses.length} courses   ·   ${known?units+' units':'Units not shown'}   ·   ${enrolled} enrolled   ·   ${wait} waitlisted   ·   ${model.courses.length-enrolled-wait} planned`,PAD,106,14);
-    let y=148;
+    label(`${model.courses.length} courses   ·   ${known?units+' units':'Units not shown'}   ·   ${enrolled} enrolled   ·   ${wait} waitlisted   ·   ${model.courses.length-enrolled-wait} planned`,PAD,68,14);
+    let y=102;
     for(const row of rows){
       row.items.forEach((p,i)=>{
         const x=PAD+i*(CW+GAP),{c}=p;
-        round(x,y+2,CW,row.height,12,'#e1e6ed');round(x,y,CW,row.height,12,'#fff');
-        round(x,y,CW,row.header,[12,12,0,0],courseHeaderFill(ctx,y,row.header,c.color));
-        label(c.course,x+16,y+16,20,true);right(c.units===null?'Units —':c.units+' units',x+CW-16,y+22,11,true,'#394353');
-        p.title.forEach((v,j)=>label(v,x+16,y+52+j*18,13,false,'#394353'));
+        round(x,y+2,CW,row.height,12,palette.line);round(x,y,CW,row.height,12,palette.panel);
+        round(x,y,CW,row.header,[12,12,0,0],courseHeaderFill(ctx,y,row.header,c.color,palette));
+        label(c.course,x+16,y+16,20,true);right(c.units===null?'Units —':c.units+' units',x+CW-16,y+22,11,true,palette.muted);
+        p.title.forEach((v,j)=>label(v,x+16,y+52+j*18,13,false,palette.muted));
         let sy=y+row.header;
-        if(!p.sections.length){label('Section details not shown',x+16,sy+10,12,false,'#85909f');sy+=44;}
+        if(!p.sections.length){label('Section details not shown',x+16,sy+10,12,false,palette.muted);sy+=44;}
         for(const {s,instructors} of p.sections){
-          rect(x+16,sy,IN,1,'#edf0f4');label(s.section,x+16,sy+11,12,true);
-          const waiting=s.status==='Wait Listed',ok=s.status==='Enrolled';
+          rect(x+16,sy,IN,1,palette.line);label(s.section,x+16,sy+11,12,true);
+          const waiting=s.status==='Wait Listed';
+          const [bg,color]=statusColors(s.status,palette);
           const state=waiting?(s.position===null?'Waitlisted':'Waitlist #'+s.position):s.status;
           font(11,true);const sw=ctx.measureText(state).width+16;
-          round(x+CW-16-sw,sy+6,sw,22,5,waiting?'#fff2d8':ok?'#eaf6ef':'#f0f2f5');
-          right(state,x+CW-24,sy+12,11,true,waiting?'#91600d':ok?'#28744e':'#6c7889');
-          label('SEATS FILLED',x+16,sy+36,10,true,'#8c95a2');label('WAITLIST',x+IN/2+16,sy+36,10,true,'#8c95a2');
+          round(x+CW-16-sw,sy+6,sw,22,5,bg);
+          right(state,x+CW-24,sy+12,11,true,color);
+          label('SEATS FILLED',x+16,sy+36,10,true,palette.muted);label('WAITLIST',x+IN/2+16,sy+36,10,true,palette.muted);
           label(seatLabel(s),x+16,sy+52,17,true);
           label(`${fmt(s.waitlist.count)} / ${fmt(s.waitlist.capacity)}`,x+IN/2+16,sy+52,17,true);
-          drawInstructors(instructors,x+16,sy+76,11,round,label);
+          drawInstructors(instructors,x+16,sy+76,11,round,label,palette);
           sy+=85+instructors.length*INSTRUCTOR_LINE_HEIGHT;
         }
-        rect(x+16,sy+2,IN,1,'#edf0f4');
-        p.times.forEach((v,j)=>label(v,x+16,sy+18+j*15,11,false,'#748091'));
+        rect(x+16,sy+2,IN,1,palette.line);
+        p.times.forEach((v,j)=>label(v,x+16,sy+18+j*15,11,false,palette.muted));
       });
       y+=row.height+GAP;
     }
     const calY=y+2;
-    round(PAD,calY,W-PAD*2,scheduleHeight,12,'#fff');
+    round(PAD,calY,W-PAD*2,scheduleHeight,12,palette.panel);
     label('Weekly schedule',PAD+18,calY+17,18,true);
-    right('Course colors match the cards above',W-PAD-18,calY+22,11,false,'#8993a0');
-    if(!events.length)label('Meeting times are not available in the selected courses. See the course cards.',PAD+18,calY+63,13,false,'#7c8796');
+    right('Course colors match the cards above',W-PAD-18,calY+22,11,false,palette.muted);
+    if(!events.length)label('Meeting times are not available in the selected courses. See the course cards.',PAD+18,calY+63,13,false,palette.muted);
     else{
       const gx=PAD+74,gy=calY+76,gw=W-PAD-gx-18,dw=gw/days.length;
-      days.forEach((day,i)=>label(day,gx+i*dw+8,calY+53,12,true,'#697688'));
-      for(let min=first;min<=last;min+=30){const ly=gy+(min-first)/60*hourHeight;rect(gx,ly,gw,1,min%60?'#f2f4f7':'#e5eaf0');if(min%60===0)right(clock(min),gx-12,ly-6,10,false,'#8a94a2');}
-      for(let i=0;i<=days.length;i++)rect(gx+i*dw,gy,1,gridHeight,'#edf0f4');
+      days.forEach((day,i)=>label(day,gx+i*dw+8,calY+53,12,true,palette.muted));
+      for(let min=first;min<=last;min+=30){const ly=gy+(min-first)/60*hourHeight;rect(gx,ly,gw,1,min%60?palette.inset:palette.line);if(min%60===0)right(clock(min),gx-12,ly-6,10,false,palette.muted);}
+      for(let i=0;i<=days.length;i++)rect(gx+i*dw,gy,1,gridHeight,palette.line);
       for(let day=0;day<days.length;day++){
         const daily=events.filter(e=>e.day===day).sort((a,b)=>a.start-b.start || a.end-b.end);
         const groups=[];for(const e of daily){let group=groups[groups.length-1];if(!group || e.start>=group.end){group={events:[],end:e.end};groups.push(group);}group.events.push({...e});group.end=Math.max(group.end,e.end);}
@@ -353,25 +359,24 @@
             const ew=(dw-8)/lanes-4,ex=gx+day*dw+4+e.lane*((dw-8)/lanes),ey=gy+(e.start-first)/60*hourHeight+1,eh=(e.end-e.start)/60*hourHeight-2;
             round(ex,ey,ew,eh,5,e.color);
             const title=e.course+(ew>155 && e.section?' · '+e.section:'');
-            if(eh>=29){label(fit(title,ew-12,12),ex+6,ey+6,12,true);const time=(ew<=155 && e.section?e.section+' ':'')+clock(e.start,false)+'–'+clock(e.end,false);label(fit(time,ew-12,10),ex+6,ey+23,10,false,'#4b5665');}
-            else if(eh>=13)label(fit(e.course+' '+clock(e.start,false),ew-8,10),ex+4,ey+2,10,true);
+            if(eh>=29){label(fit(title,ew-12,12),ex+6,ey+6,12,true,'#101827');const time=(ew<=155 && e.section?e.section+' ':'')+clock(e.start,false)+'–'+clock(e.end,false);label(fit(time,ew-12,10),ex+6,ey+23,10,false,'#4b5665');}
+            else if(eh>=13)label(fit(e.course+' '+clock(e.start,false),ew-8,10),ex+4,ey+2,10,true,'#101827');
           }
         }
       }
     }
     const noteY=calY+scheduleHeight+14;
-    label('*Seat availability may include reserved seats. The grid shows recurring meeting times, including waitlisted classes.',PAD+6,noteY,11,false,'#8993a0');
-    if(schedule.unparsed.length)label('Some meeting times could not be placed on the grid; their original text is retained in the course cards.',PAD+6,noteY+18,11,false,'#8993a0');
-    label('SFU Helper',PAD,H-27,11,true,'#9a2538');
-    const stamp=new Date(model.createdAt).toLocaleString('en-CA',{timeZone:'America/Vancouver',dateStyle:'medium',timeStyle:'short'})+' · Vancouver';right(stamp,W-PAD,H-27,11,false,'#8993a0');
+    label('*Seat availability may include reserved seats. The grid shows recurring meeting times, including waitlisted classes.',PAD+6,noteY,11,false,palette.muted);
+    if(schedule.unparsed.length)label('Some meeting times could not be placed on the grid; their original text is retained in the course cards.',PAD+6,noteY+18,11,false,palette.muted);
+    const stamp=new Date(model.createdAt).toLocaleString('en-CA',{timeZone:'America/Vancouver',dateStyle:'medium',timeStyle:'short'})+' · Vancouver';right(stamp,W-PAD,H-27,11,false,palette.muted);
     return canvas;
   }
-  function renderEnrollmentCanvas(model, doc) {
-    if(model.courses.length>1)return renderOverviewCanvas(model,doc);
-    const W=800, SCALE=2, X=24, CARD=752, INNER=704;
+  function renderEnrollmentCanvas(model, doc, palette) {
+    if(model.courses.length>1)return renderOverviewCanvas(model,doc,palette);
+    const W=800,  X=24, CARD=752, INNER=704;
     const canvas=doc.createElement('canvas'), ctx=canvas.getContext('2d');
     if(!ctx)throw Error('Image rendering is unavailable.');
-    const font=(size=13,bold=false)=>{ctx.font=`${bold?'600':'400'} ${size}px Arial, Helvetica, sans-serif`;};
+    const font=(size=13,bold=false)=>{ctx.font=`${bold?'600':'400'} ${size}px system-ui`;};
     function wrap(value,width,size=13) {
       font(size);const result=[];
       for(const paragraph of String(value || '').split('\n')) {
@@ -401,81 +406,68 @@
       return {c,title,meta,header,sections,times,timeHeight,
         height:header+28+Math.max(78,sections.reduce((n,s)=>n+s.height,0))+timeHeight+18};
     });
-    const multi=model.courses.length>1, start=multi?164:106;
+    const start=64;
     const footer=wrap('*Available seats may be reserved. Counts reflect this snapshot.',W-64,11);
     const H=start+prepared.reduce((n,p)=>n+p.height+16,0)+footer.length*16+76;
     if(H>15000)throw Error('Too many courses for one PNG. Share one semester or course at a time.');
-    canvas.width=W*SCALE;canvas.height=H*SCALE;ctx.scale(SCALE,SCALE);ctx.textBaseline='top';
     const rect=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h);};
     const round=(x,y,w,h,r,color)=>{ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=color;ctx.fill();};
-    const label=(value,x,y,size=13,bold=false,color='#202733')=>{font(size,bold);ctx.fillStyle=color;ctx.fillText(String(value),x,y);};
+    const label=(value,x,y,size=13,bold=false,color=palette.text)=>{font(size,bold);ctx.fillStyle=color;ctx.fillText(String(value),x,y);};
     const right=(value,x,y,size=13,bold=false,color)=>{font(size,bold);label(value,x-ctx.measureText(value).width,y,size,bold,color);};
-    const line=(y)=>rect(X+24,y,INNER,1,'#e8ebef');
-    rect(0,0,W,H,'#f3f5f8');
-    round(24,24,46,30,5,'#a6192e');label('SFU',31,30,18,true,'#fff');
-    label('mySchedule',82,25,23,false,'#a6192e');
-    right('SFU HELPER',W-26,27,10,true,'#7c8594');right(model.term,W-26,44,14,true,'#333d4b');
-    label(multi?'MY COURSE ENROLLMENT':'COURSE ENROLLMENT',26,76,11,true,'#78818f');
-    if(multi){
-      const units=model.courses.every(c=>c.units!==null)?model.courses.reduce((n,c)=>n+c.units,0):null;
-      const enrolled=model.courses.filter(c=>courseStatus(c)==='Enrolled').length;
-      const wait=model.courses.filter(c=>courseStatus(c)==='Wait Listed').length;
-      const stats=[[model.courses.length,'courses'],[units===null?'—':units+' units','planned workload'],[enrolled,'enrolled'],[wait,'waitlisted']];
-      stats.forEach(([value,name],i)=>{const x=26+i*190;label(value,x,104,24,true);label(name,x,133,11,false,'#78818f');});
-    }
+    const line=(y)=>rect(X+24,y,INNER,1,palette.line);
+    SFUSnapshotFrame.draw(canvas,W,H,X,model.term,'Course enrollment',palette);
     let y=start;
     for(const p of prepared){
       const {c}=p;
-      round(X,y+2,CARD,p.height,14,'#e2e7ee');round(X,y,CARD,p.height,14,'#fff');
-      round(X,y,CARD,p.header,[14,14,0,0],courseHeaderFill(ctx,y,p.header,c.color));
+      round(X,y+2,CARD,p.height,14,palette.line);round(X,y,CARD,p.height,14,palette.panel);
+      round(X,y,CARD,p.header,[14,14,0,0],courseHeaderFill(ctx,y,p.header,c.color,palette));
       label(c.course,X+24,y+20,23,true);
-      round(W-132,y+22,82,27,7,'#ffffffa6');
+      round(W-132,y+22,82,27,7,palette.panel);
       const unitLabel=c.units===null?'Units —':c.units.toFixed(1)+' units';
-      font(12,true);label(unitLabel,W-91-ctx.measureText(unitLabel).width/2,y+30,12,true,'#394353');
-      p.title.forEach((v,i)=>label(v,X+24,y+60+i*22,16,false,'#394353'));
-      p.meta.forEach((v,i)=>label(v,X+24,y+70+p.title.length*22+i*17,12,false,'#394353'));
+      font(12,true);label(unitLabel,W-91-ctx.measureText(unitLabel).width/2,y+30,12,true,palette.muted);
+      p.title.forEach((v,i)=>label(v,X+24,y+60+i*22,16,false,palette.muted));
+      p.meta.forEach((v,i)=>label(v,X+24,y+70+p.title.length*22+i*17,12,false,palette.muted));
       let sy=y+p.header;
-      round(X+16,sy,CARD-32,27,5,'#f5f6f8');
+      round(X+16,sy,CARD-32,27,5,palette.inset);
       const cols=[X+24,X+176,X+358,X+540];
-      ['Section','Seats filled','Waitlist','Your status'].forEach((v,i)=>label(v,cols[i],sy+8,11,true,'#7c8594'));
+      ['Section','Seats filled','Waitlist','Your status'].forEach((v,i)=>label(v,cols[i],sy+8,11,true,palette.muted));
       sy+=28;
-      if(!p.sections.length)label('Section details not shown',cols[0],sy+24,13,false,'#7b8492');
+      if(!p.sections.length)label('Section details not shown',cols[0],sy+24,13,false,palette.muted);
       for(let i=0;i<p.sections.length;i++){
         const {s,instructors,height}=p.sections[i];if(i)line(sy);
         label(s.section,cols[0],sy+17,14,true);
-        label(s.classNumber?'Class '+s.classNumber:'Class —',cols[0],sy+41,11,false,'#8a929e');
+        label(s.classNumber?'Class '+s.classNumber:'Class —',cols[0],sy+41,11,false,palette.muted);
         label(seatLabel(s),cols[1],sy+16,19,true);
         const available=s.seatsFull?0:s.seats.count!==null && s.seats.capacity!==null?Math.max(0,s.seats.capacity-s.seats.count):null;
-        label(available===null?'Not shown':available+' available*',cols[1],sy+42,11,false,'#8a929e');
+        label(available===null?'Not shown':available+' available*',cols[1],sy+42,11,false,palette.muted);
         label(`${fmt(s.waitlist.count)} / ${fmt(s.waitlist.capacity)}`,cols[2],sy+16,19,true);
-        label('people / capacity',cols[2],sy+42,11,false,'#8a929e');
+        label('people / capacity',cols[2],sy+42,11,false,palette.muted);
         const waiting=s.status==='Wait Listed',enrolled=s.status==='Enrolled';
-        const color=waiting?'#936215':enrolled?'#28744e':'#667282';
-        const bg=waiting?'#fff4df':enrolled?'#eaf6ee':'#f0f2f5';
+        const [bg,color]=statusColors(s.status,palette);
         round(cols[3]-8,sy+10,164,52,8,bg);
         label(waiting?'#'+fmt(s.position):s.status,cols[3]+2,sy+17,waiting?23:15,true,color);
         label(waiting?'your waitlist position':enrolled?'Place confirmed':'Not confirmed',cols[3]+2,sy+43,11,false,color);
-        drawInstructors(instructors,cols[0],sy+69,12,round,label);
+        drawInstructors(instructors,cols[0],sy+69,12,round,label,palette);
         sy+=height;
       }
       if(p.times.length){
         line(sy+3);label('Meeting times',X+24,sy+15,11,true,'#89929f');
-        p.times.forEach((v,i)=>label(v,X+24,sy+35+i*18,12,false,'#657080'));
+        p.times.forEach((v,i)=>label(v,X+24,sy+35+i*18,12,false,palette.muted));
       }
       y+=p.height+16;
     }
-    footer.forEach((v,i)=>label(v,32,y+4+i*16,11,false,'#8b94a2'));
-    label('SFU Helper',26,H-30,11,true,'#9a2538');
+    footer.forEach((v,i)=>label(v,32,y+4+i*16,11,false,palette.muted));
     const stamp=new Date(model.createdAt).toLocaleString('en-CA',{timeZone:'America/Vancouver',dateStyle:'medium',timeStyle:'short'})+' · Vancouver';
-    right(stamp,W-26,H-30,11,false,'#8b94a2');
+    right(stamp,W-26,H-30,11,false,palette.muted);
     return canvas;
   }
-  function renderCanvas(model, doc = document) {
-    if(model.kind==='enrollment')return renderEnrollmentCanvas(model,doc);
-    const W=800,SCALE=2,PAD=24,CARD=W-PAD*2;
+  function renderCanvas(model, doc = document, theme = doc.documentElement?.dataset.theme) {
+    const palette = SFUSnapshotFrame.palette(theme);
+    if(model.kind==='enrollment')return renderEnrollmentCanvas(model,doc,palette);
+    const W=800,PAD=24,CARD=W-PAD*2;
     const canvas=doc.createElement('canvas'),ctx=canvas.getContext('2d');
     if(!ctx)throw Error('Image rendering is unavailable.');
-    const font=(size=13,bold=false)=>{ctx.font=`${bold?'600':'400'} ${size}px Arial, Helvetica, sans-serif`;};
+    const font=(size=13,bold=false)=>{ctx.font=`${bold?'600':'400'} ${size}px system-ui`;};
     function wrap(value,width,size=12){
       font(size);const out=[];let line='';
       for(const word of String(value || '').split(/\s+/).filter(Boolean)){
@@ -486,48 +478,44 @@
       if(line)out.push(line);return out;
     }
     const rows=model.courses.map(c=>{const notes=wrap(c.note || c.status,330,12);return {c,notes,height:Math.max(68,44+notes.length*16)};});
-    const cardY=254,rowsY=cardY+88,rowsHeight=rows.reduce((n,p)=>n+p.height,0);
+    const cardY=210,rowsY=cardY+88,rowsHeight=rows.reduce((n,p)=>n+p.height,0);
     const panelHeight=88+rowsHeight+10,H=cardY+panelHeight+108;
     if(H>15000)throw Error('Too many courses for one PNG. Share one semester at a time.');
-    canvas.width=W*SCALE;canvas.height=H*SCALE;ctx.scale(SCALE,SCALE);ctx.textBaseline='top';
     const rect=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h);};
     const round=(x,y,w,h,r,color)=>{ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=color;ctx.fill();};
-    const label=(v,x,y,size=13,bold=false,color='#26313f')=>{font(size,bold);ctx.fillStyle=color;ctx.fillText(String(v),x,y);};
+    const label=(v,x,y,size=13,bold=false,color=palette.text)=>{font(size,bold);ctx.fillStyle=color;ctx.fillText(String(v),x,y);};
     const right=(v,x,y,size=13,bold=false,color)=>{font(size,bold);label(v,x-ctx.measureText(v).width,y,size,bold,color);};
     const center=(v,x,y,size=13,bold=false,color)=>{font(size,bold);label(v,x-ctx.measureText(v).width/2,y,size,bold,color);};
-    rect(0,0,W,H,'#f3f5f8');round(PAD,24,46,30,5,'#a6192e');label('SFU',PAD+7,30,18,true,'#fff');
-    label('SFU Helper',82,26,23,true);label('SEMESTER RECAP',PAD+2,77,11,true,'#85909f');
-    right(model.term,W-PAD,31,17,true,'#475365');
-    round(PAD,108,CARD,126,14,'#fff');round(PAD+20,129,4,83,2,'#a6192e');
-    label('Term GPA',PAD+38,128,12,true,'#85909f');
-    const value=model.gpa===null?'—':model.gpa.toFixed(2);label(value,PAD+38,153,46,true);
-    font(46,true);label('/ 4.33',PAD+48+ctx.measureText(value).width,177,17,false,'#9ba3af');
-    rect(385,133,1,76,'#edf0f4');
-    label(fmt(model.gpaCredits),421,143,28,true);label('GPA units',421,183,12,false,'#8993a0');
-    label(model.courses.length,624,143,28,true);label('courses',624,183,12,false,'#8993a0');
-    round(PAD,cardY+2,CARD,panelHeight,14,'#e1e6ed');round(PAD,cardY,CARD,panelHeight,14,'#fff');
+    SFUSnapshotFrame.draw(canvas,W,H,PAD,model.term,'Semester recap',palette);
+    round(PAD,64,CARD,126,14,palette.panel);round(PAD+20,85,4,83,2,palette.accent);
+    label('Term GPA',PAD+38,84,12,true,palette.muted);
+    const value=model.gpa===null?'—':model.gpa.toFixed(2);label(value,PAD+38,109,46,true);
+    font(46,true);label('/ 4.33',PAD+48+ctx.measureText(value).width,133,17,false,palette.muted);
+    rect(385,89,1,76,palette.line);
+    label(fmt(model.gpaCredits),421,99,28,true);label('GPA units',421,139,12,false,palette.muted);
+    label(model.courses.length,624,99,28,true);label(model.courses.length===1?'course':'courses',624,139,12,false,palette.muted);
+    round(PAD,cardY+2,CARD,panelHeight,14,palette.line);round(PAD,cardY,CARD,panelHeight,14,palette.panel);
     label('Course results',PAD+24,cardY+20,17,true);
-    right(model.courses.length+' courses',W-PAD-24,cardY+24,11,false,'#8993a0');
-    round(PAD+14,cardY+55,CARD-28,27,5,'#f5f6f8');
-    label('Course',PAD+24,cardY+63,11,true,'#84909e');
-    center('Units',454,cardY+63,11,true,'#84909e');center('Grade',574,cardY+63,11,true,'#84909e');right('Points',W-PAD-24,cardY+63,11,true,'#84909e');
+    right(model.courses.length===1?'1 course':model.courses.length+' courses',W-PAD-24,cardY+24,11,false,palette.muted);
+    round(PAD+14,cardY+55,CARD-28,27,5,palette.inset);
+    label('Course',PAD+24,cardY+63,11,true,palette.muted);
+    center('Units',454,cardY+63,11,true,palette.muted);center('Grade',574,cardY+63,11,true,palette.muted);right('Points',W-PAD-24,cardY+63,11,true,palette.muted);
     let y=rowsY;
     for(let i=0;i<rows.length;i++){
       const {c,notes,height}=rows[i];
-      if(i)rect(PAD+24,y,CARD-48,1,'#edf0f4');
-      label(c.course,PAD+24,y+15,16,true);notes.forEach((v,j)=>label(v,PAD+24,y+39+j*16,12,false,'#8993a0'));
-      center(fmt(c.units),454,y+25,15,false,'#667384');
-      round(542,y+14,64,38,8,'#f1f3f7');center(c.grade || '—',574,y+23,20,true);
+      if(i)rect(PAD+24,y,CARD-48,1,palette.line);
+      label(c.course,PAD+24,y+15,16,true);notes.forEach((v,j)=>label(v,PAD+24,y+39+j*16,12,false,palette.muted));
+      center(fmt(c.units),454,y+25,15,false,palette.muted);
+      round(542,y+14,64,38,8,palette.inset);center(c.grade || '—',574,y+23,20,true);
       const excluded=Boolean(c.note) || /transfer|planned|in progress/i.test(c.status);
       const points=!excluded && Object.prototype.hasOwnProperty.call(POINTS,c.grade)?POINTS[c.grade].toFixed(2):'—';
-      right(points,W-PAD-24,y+25,15,false,'#667384');
+      right(points,W-PAD-24,y+25,15,false,palette.muted);
       y+=height;
     }
     const note=wrap('Based on saved course history. GPA exclusions are shown beneath each affected course.',CARD-16,11);
-    note.forEach((v,i)=>label(v,PAD+4,cardY+panelHeight+18+i*16,11,false,'#8993a0'));
-    label('SFU Helper',PAD,H-28,11,true,'#9a2538');
+    note.forEach((v,i)=>label(v,PAD+4,cardY+panelHeight+18+i*16,11,false,palette.muted));
     const stamp=new Date(model.createdAt).toLocaleString('en-CA',{timeZone:'America/Vancouver',dateStyle:'medium',timeStyle:'short'})+' · Vancouver';
-    right(stamp,W-PAD,H-28,11,false,'#8993a0');
+    right(stamp,W-PAD,H-28,11,false,palette.muted);
     return canvas;
   }
   function pngBlob(canvas) {
@@ -589,8 +577,8 @@
       return false;
     } finally {if(button)button.disabled=false;}
   }
-  function copy(model,button) {
-    try {lastModel=model;lastCanvas=renderCanvas(model);return copyCanvas(lastCanvas,model,button);}
+  function copy(model,button,theme) {
+    try {lastModel=model;lastCanvas=renderCanvas(model,document,theme);return copyCanvas(lastCanvas,model,button);}
     catch(error){notify(clean(error?.message || error));return Promise.resolve(false);}
   }
   root.SFUShareSnapshot={enrollmentModel,readCourse,readMeetings,courseStatus,gradesModel,renderCanvas,pngBlob,copy,

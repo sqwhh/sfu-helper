@@ -344,26 +344,25 @@ function renderCourseManagerSummary() {
   const count = document.getElementById("taken-course-count");
   const manageButton = document.getElementById("manage-taken-courses");
   if (count) {
-    count.textContent = courses.length ? `${courses.length} saved` : "0 saved";
+    count.textContent = `${courses.length} course${courses.length === 1 ? "" : "s"} saved`;
     count.title = courses.length ? courses.map(formatCourseCode).join(", ") : "No saved courses yet.";
   }
   if (manageButton) {
     const label = manageButton.querySelector("strong");
-    if (label) label.textContent = activeCourseManagerPage ? "Open planner tab" : "Course planner";
-    else manageButton.setAttribute("aria-label", activeCourseManagerPage ? "Open planner tab" : "Course planner");
+    if (label) label.textContent = activeCourseManagerPage ? "Open planner tab" : "Course Planner";
+    else manageButton.setAttribute("aria-label", activeCourseManagerPage ? "Open planner tab" : "Course Planner");
     manageButton.setAttribute("aria-current", activeCourseManagerPage ? "page" : "false");
   }
 }
 
 function renderCurrentPage() {
-  const card = document.querySelector(".current-page-card");
   const pill = document.getElementById("current-site-pill");
   const title = document.getElementById("current-page-title");
   const detail = document.getElementById("current-page-detail");
   const toggle = document.getElementById("current-site-toggle");
   const supported = Boolean(activeSiteControl);
 
-  if (card) card.dataset.supported = supported ? "true" : "false";
+  if (detail) detail.hidden = supported;
   if (toggle) {
     toggle.hidden = !supported;
     toggle.dataset.control = activeSiteControl || "";
@@ -389,12 +388,11 @@ function renderCurrentPage() {
 
   if (supported) {
     const label = activeSiteLabel || SITE_LABELS[activeSiteControl] || "SFU page";
-    const enabled = Boolean(settings[activeSiteControl]);
+    const enabled = settings.helperEnabled && settings[activeSiteControl];
     if (title) title.textContent = label;
-    if (detail) detail.textContent = enabled ? "SFU Helper is enabled on this page type." : "SFU Helper is disabled on this page type.";
     if (pill) {
       pill.textContent = enabled ? "Current · On" : "Current · Off";
-      pill.className = "status-pill supported";
+      pill.className = enabled ? "status-pill supported" : "status-pill neutral";
     }
     return;
   }
@@ -442,11 +440,6 @@ function setStatus(text) {
   if (status) status.textContent = text;
 }
 
-function setCacheStatus(text) {
-  const status = document.getElementById("cache-status");
-  if (status) status.textContent = text;
-}
-
 function markCurrentSiteFromTab(tab) {
   const presentation = getTabPresentation(tab);
   activeTabLabel = presentation.label;
@@ -485,7 +478,7 @@ async function refreshPageStatus() {
 async function persistAndNotify(action, details = {}) {
   settings = normalizeSettings(settings);
   render();
-  setCacheStatus("Saving…");
+  setStatus("Saving…");
   await saveSettings();
   await appendPopupLog(action, { ...details, settings: normalizeSettings(settings) });
 
@@ -496,7 +489,6 @@ async function persistAndNotify(action, details = {}) {
   }
   markCurrentSiteFromContentResponse(response);
   setStatus(response && response.status ? response.status : "Settings saved.");
-  setCacheStatus("Saved.");
 }
 
 async function updateSetting(control, value) {
@@ -516,7 +508,7 @@ function openCourseManager() {
     chrome.tabs.create({ url: chrome.runtime.getURL("taken-courses.html") });
     window.close();
   } catch {
-    setCacheStatus("Could not open Course Planner.");
+    setStatus("Could not open Course Planner.");
   }
 }
 
@@ -530,7 +522,7 @@ function openSettings() {
     }
     window.close();
   } catch {
-    setCacheStatus("Could not open Settings.");
+    setStatus("Could not open Settings.");
   }
 }
 
@@ -544,7 +536,7 @@ function setupListeners() {
       if (!control) return;
       segment.querySelectorAll("button").forEach((button) => button.classList.toggle("active", button === segmentButton));
       updateSetting(control, segmentButton.dataset.value).catch(() => {
-        setCacheStatus("Could not save setting.");
+        setStatus("Could not save setting.");
         render();
       });
       return;

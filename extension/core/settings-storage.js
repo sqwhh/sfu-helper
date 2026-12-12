@@ -1,6 +1,7 @@
 "use strict";
 
-globalThis.SFUSettingsStorage = (() => {
+// Both document_start groups declare this dependency and share one settings snapshot.
+globalThis.SFUSettingsStorage ||= (() => {
   const prefix = "course-rmp-helper-v2:";
   const key = prefix + "settings";
   const revision = prefix + "academic-revision";
@@ -15,6 +16,32 @@ globalThis.SFUSettingsStorage = (() => {
     "helperEnabled", "sfuDarkModeEnabled", "rmpCourSysEnabled", "rmpGoSfuEnabled",
     "rmpMyScheduleEnabled", "rmpOutlinesEnabled", "rmpCalendarEnabled"
   ];
+
+  // Same four-month terms as Course Planner, independent of the offering being viewed.
+  function plannerTerm(offset = 0, date = new Date()) {
+    const index = Math.floor(date.getMonth() / 4) + offset;
+    return date.getFullYear() + Math.floor(index / 3) + "-" + ["spring", "summer", "fall"][index % 3];
+  }
+
+  function upcomingTerms(date = new Date()) {
+    return [1, 2, 3].map(offset => plannerTerm(offset, date));
+  }
+
+  // The planner's flat index includes future courses. Only hide a planned code
+  // in CourSys if there is also a separate non-planned attempt.
+  function coursesToHide(codes, semesters = []) {
+    const planned = new Set();
+    const attempted = new Set();
+    for (const semester of semesters) {
+      for (const item of semester.courseRecords || []) {
+        const course = String(item?.course || item?.code || item?.courseCode || item || "")
+          .replace(/[\s._-]/g, "").toUpperCase();
+        if (/^(planned|plan|future)$/i.test(item?.status)) planned.add(course);
+        else attempted.add(course);
+      }
+    }
+    return codes.filter(code => !planned.has(code) || attempted.has(code));
+  }
 
   function appearance(settings) {
     const preferences = {};
@@ -99,5 +126,5 @@ globalThis.SFUSettingsStorage = (() => {
     if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
   }
 
-  return { key, revision, appearanceKey, appearance, academicFields, protectedKeys, get, set, remove, read, readTakenCodes, watch, migrateOrigin };
+  return { plannerTerm, upcomingTerms, coursesToHide, key, revision, appearanceKey, appearance, academicFields, protectedKeys, get, set, remove, read, readTakenCodes, watch, migrateOrigin };
 })();

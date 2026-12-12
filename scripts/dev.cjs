@@ -5,7 +5,7 @@ const { mkdtemp, readdir, rm, stat } = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
-const { prepareDevExtension } = require('./dev-extension.cjs');
+const { prepareDevExtension, reloadDevExtension, upgradeCalendarNavigation } = require('./dev-extension.cjs');
 
 const root = path.resolve(__dirname, '..');
 const source = path.join(root, 'extension');
@@ -19,7 +19,7 @@ const sites = [
   ['goSFU', 'https://go.sfu.ca/', /^https:\/\/(?:go\.sfu\.ca|sims\.erp\.sfu\.ca)\//],
   ['mySchedule', 'https://myschedule.erp.sfu.ca/', /^https:\/\/myschedule\.erp\.sfu\.ca\//],
   ['Crowdmark', 'https://app.crowdmark.com/', /^https:\/\/app\.crowdmark\.com\//],
-  ['Academic Calendar', 'https://www.sfu.ca/students/calendar/2026/fall/programs/computing-science/major/bachelor-of-science-or-bachelor-of-arts.html',
+  ['Academic Calendar', 'https://www.sfu.ca/students/calendar/2027/spring/programs/computing-science/major/bachelor-of-science-or-bachelor-of-arts.html',
     /^https:\/\/(?:www\.)?sfu\.ca\/students\/calendar\//],
   ['Course Outlines', 'https://www.sfu.ca/outlines.html', /^https:\/\/www\.sfu\.ca\/outlines\.html(?:[?#]|$)/]
 ];
@@ -124,6 +124,7 @@ async function start() {
       args: ['--disable-extensions-except=' + extensionPaths, '--load-extension=' + extensionPaths]
     });
     if (closing) return;
+    await context.addInitScript(upgradeCalendarNavigation);
     const closed = new Promise(resolve => context.once('close', resolve));
 
     let extensionPage;
@@ -147,7 +148,7 @@ async function start() {
       snapshot = next;
       await prepare(loadPath);
       if (closing) return;
-      await (await reloadButton()).click({ timeout: 5000 });
+      await reloadDevExtension(context, await reloadButton());
       console.log('SFU Helper reloaded. Refresh the test page to apply the latest content scripts.');
     };
     const schedule = () => {

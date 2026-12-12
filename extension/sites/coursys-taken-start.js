@@ -65,13 +65,24 @@
         rows.forEach((row, index) => row.toggleAttribute(HIDDEN, wholeTable && taken.has(rowCodes[index])));
     }
 
-    function applySettings(settings) {
-        taken = readTaken(settings || {});
-        refreshRows();
+    function showTable() {
+        clearTimeout(pendingTimer);
         document.documentElement?.removeAttribute(PENDING);
     }
 
+    function applySettings(settings) {
+        try {
+            taken = readTaken(settings || {});
+            refreshRows();
+        } finally {
+            showTable();
+        }
+    }
+
     window.SFUCourSysTakenStart = {isSinglePageCourse};
+    // An extension update may interrupt the worker reply. Never leave native
+    // course rows hidden indefinitely. Late replies can still filter them.
+    const pendingTimer = setTimeout(showTable, 1000);
     document.documentElement?.setAttribute(PENDING, "");
     new MutationObserver(mutations => {
         if (!taken.size) return;
@@ -87,5 +98,5 @@
     }, SFUSettingsStorage.readTakenCodes);
     SFUSettingsStorage.readTakenCodes().then(settings => {
         if (!receivedUpdate) applySettings(settings);
-    }).catch(() => document.documentElement?.removeAttribute(PENDING));
+    }).catch(showTable);
 })();

@@ -2,10 +2,10 @@
   'use strict';
   if(globalThis.SFUMyScheduleShare || !globalThis.SFUShareSnapshot)return;
   const KEY='course-rmp-helper-v2:settings';
-  let enabled=true,timer=null;
+  let enabled=true,timer=null,theme="auto";
   const boundButtons=new WeakSet();
   function copy(box,button){
-    try {SFUShareSnapshot.copy(SFUShareSnapshot.enrollmentModel(document,box),button);}
+    try {SFUShareSnapshot.copy(SFUShareSnapshot.enrollmentModel(document,box),button,theme);}
     catch(error){SFUShareSnapshot.showError(error);}
   }
   function button(label,box){
@@ -49,7 +49,7 @@
     });
   }
   function schedule(){clearTimeout(timer);timer=setTimeout(mount,180);}
-  function apply(settings){enabled=settings?.helperEnabled!==false && settings?.rmpMyScheduleEnabled!==false;mount();}
+  function apply(settings){theme=settings?.theme || "auto";enabled=settings?.helperEnabled!==false && settings?.rmpMyScheduleEnabled!==false;mount();}
   function start(){
     chrome.storage.local.get(KEY).then(data=>apply(data[KEY])).catch(()=>mount());
     chrome.storage.onChanged.addListener((changes,area)=>{if(area==='local' && changes[KEY])apply(changes[KEY].newValue);});

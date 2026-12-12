@@ -630,6 +630,8 @@ function isSfuHelperHtmlDocument() {
         renderSettingsMenuControls(after);
         window.SFUCalendarPrerequisites?.refresh(after, Boolean(after.helperEnabled && after.rmpCalendarEnabled));
         if (changedKeys.some(key=>/^takenCourse/.test(key))) {
+            const planner = openCardState && courseHoverState.card.querySelector('[data-course-card-section="planner"]');
+            if (planner) renderCoursePlan(planner, openCardState.courseCode);
             document.querySelectorAll(".sfu-course-r-pill").forEach(pill=>getCoursePrerequisites(pill.dataset.sfuCourseRankCourse,pill).then(data=>paintPrerequisiteBadge(pill,window.SFUPrerequisites.evaluate(data.text,loadSettings()))));
             if (courseHoverState.card && !courseHoverState.card.hidden) updateCoursePrerequisiteSummary(courseHoverState.card,courseHoverState.currentCourseCode);
         }
@@ -4153,8 +4155,9 @@ function isSfuHelperHtmlDocument() {
 
     function getNormalizedTakenCourses(settings = loadSettings()) {
         const key = getTakenCourseListCacheKey(settings);
-        if (takenCourseListCache.key !== key) {
-            const list = normalizeCourseListForSettings(settings.takenCourses);
+        if (takenCourseListCache.key !== key || takenCourseListCache.semesters !== settings.takenCourseSemesters) {
+            const list = SFUSettingsStorage.coursesToHide(normalizeCourseListForSettings(settings.takenCourses), settings.takenCourseSemesters);
+            takenCourseListCache.semesters = settings.takenCourseSemesters;
             takenCourseListCache.key = key;
             takenCourseListCache.list = list;
             takenCourseListCache.set = new Set(list);
@@ -4801,8 +4804,8 @@ function isSfuHelperHtmlDocument() {
                 setImportantStyle(element, "color", missing ? "#444444" : "#ffffff");
                 setImportantStyle(element, "border-color", missing ? "#cccccc" : "transparent");
             } else if (element.classList.contains("sfu-course-r-pill")) {
-                setImportantStyle(element, "background", HELPER_PILL_BACKGROUNDS.courseR);
-                setImportantStyle(element, "color", "#ffffff");
+                setImportantStyle(element, "background", `var(--sfu-program-r-bg, ${HELPER_PILL_BACKGROUNDS.courseR})`);
+                setImportantStyle(element, "color", "var(--sfu-program-r-text, #ffffff)");
                 setImportantStyle(element, "border-color", "transparent");
             } else if (element.classList.contains("sfu-rmp-course-warning-pill")) {
                 setImportantStyle(element, "background", HELPER_PILL_BACKGROUNDS.warning);
@@ -7198,7 +7201,7 @@ CourSys history: ${teachingText}${currentLabel}`;
             : "CourseDiggers";
         return `<div class="sfu-course-insight-head">
             <div class="sfu-course-insight-heading">
-                <strong>${title}</strong>
+                <strong class="sfu-cd-title"><img src="${chrome.runtime.getURL("icons/coursediggers.png")}" alt="" width="18" height="18">${title}</strong>
                 <span class="sfu-course-insight-source">Student course data</span>
             </div>
         </div>`;
@@ -7707,8 +7710,70 @@ CourSys history: ${teachingText}${currentLabel}`;
     }
 
     const COURSE_CARD_LAYOUT_KEY = STORAGE_PREFIX + "course-card-layout";
+    function renderCoursePlan(section, course) {
+        const semesters = loadSettings().takenCourseSemesters;
+        const pretty = getDisplayCourseCode(course);
+        const panel = document.createElement("div");
+        panel.className = "sfu-course-plan";
+        panel.innerHTML = '<div class="sfu-course-hover-section-title"><a target="_blank" rel="noopener">Course Planner ↗</a></div>';
+        const link = panel.querySelector("a");
+        link.href = chrome.runtime.getURL("taken-courses.html");
+        link.addEventListener("click", event => {
+            event.preventDefault();
+            event.stopPropagation();
+            openExtensionPage("taken-courses.html").catch(() => {
+                link.textContent = "Open Course Planner from the SFU Helper popup";
+            });
+        });
+        const tiles = document.createElement("div");
+        tiles.className = "sfu-plan-terms";
+        panel.appendChild(tiles);
+        for (const termId of SFUSettingsStorage.upcomingTerms()) {
+            const label = getTakenCourseImportTermLabel(termId);
+            const semester = semesters.find(item => item.termId === termId);
+            const courses = semester?.courses || [];
+            const record = semester?.courseRecords.find(item => item.course === course);
+            const added = courses.includes(course);
+            const removable = record?.status === "Planned" && !record.grade;
+            const row = document.createElement("div");
+            row.className = "sfu-plan-row";
+            const term = document.createElement("strong");
+            term.textContent = label;
+            const list = document.createElement("span");
+            list.textContent = courses.map(code => formatCourseCodeForSettings(code).replace(" ", "\u00a0")).join(" · ") || "No courses";
+            const button = document.createElement("button");
+            button.type = "button";
+            button.disabled = added && !removable;
+            button.setAttribute("aria-pressed", String(added));
+            button.textContent = (added ? "✓ " : "+ ") + pretty;
+            button.title = removable ? `Remove ${pretty} from ${label}`
+                : added ? `${pretty} is already in ${label}` : `Add ${pretty} to ${label} as Planned`;
+            button.setAttribute("aria-label", button.title);
+            button.addEventListener("click", async event => {
+                event.stopPropagation();
+                button.disabled = true;
+                try {
+                    const result = await chrome.runtime.sendMessage({ type: "SFU_PLAN_COURSE", course, termId, remove: removable });
+                    if (!result?.ok) throw new Error("Planner update failed");
+                    // Also refresh if a different tab already added this course.
+                    applySettingsUpdate(await SFUSettingsStorage.read());
+                } catch {
+                    button.disabled = false;
+                    button.textContent = "Retry";
+                    button.title = `Could not update ${pretty} for ${label}. Try again.`;
+                    button.setAttribute("aria-label", button.title);
+                }
+            });
+            row.append(term, list, button);
+            tiles.appendChild(row);
+        }
+        section.replaceChildren(panel);
+        addCourseSectionCopy(section, COURSE_CARD_SECTIONS.planner);
+    }
+
     const COURSE_CARD_SECTIONS = {
         prerequisites: "Prerequisites",
+        planner: "Course Planner",
         current: "Section instructor",
         rankScope: "Rank professors by",
         rankings: "Professor rankings and risks",
@@ -7724,6 +7789,9 @@ CourSys history: ${teachingText}${currentLabel}`;
         const savedOrder = Array.isArray(value?.order) ? value.order : [];
         const savedHidden = Array.isArray(value?.hidden) ? value.hidden : [];
         const order = savedOrder.map(id => id === "forecast" && !savedOrder.includes("current") ? "current" : id);
+        if (order.includes("prerequisites") && !order.includes("planner")) {
+            order.splice(order.indexOf("prerequisites") + 1, 0, "planner");
+        }
         const rankingsIndex = order.indexOf("rankings");
         if (rankingsIndex !== -1 && !order.includes("rankScope")) order.splice(rankingsIndex, 0, "rankScope");
         const offeringsIndex = order.indexOf("offerings");
@@ -7775,35 +7843,29 @@ CourSys history: ${teachingText}${currentLabel}`;
         });
         clone.querySelector(".sfu-section-copy").remove();
         clone.style.cssText += `;margin:0;width:${width}px;box-sizing:border-box`;
+        // SVG foreignObject cannot load external images. Only embed packaged icons.
+        for (const [selector, path] of [
+            ['img[alt="Rate My Professors"]', "icons/rmp.png"],
+            [".sfu-cd-title img", "icons/coursediggers.png"]
+        ]) {
+            const icons = clone.querySelectorAll(selector);
+            if (!icons.length) continue;
+            try {
+                const response = await fetch(chrome.runtime.getURL(path));
+                if (!response.ok) throw new Error("Missing snapshot icon");
+                const bytes = new Uint8Array(await response.arrayBuffer());
+                const src = "data:image/png;base64," + btoa(String.fromCharCode(...bytes));
+                icons.forEach(icon => { icon.src = src; });
+            } catch {
+                icons.forEach(icon => icon.remove());
+            }
+        }
         const markup = new XMLSerializer().serializeToString(clone);
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject width="100%" height="100%">${markup}</foreignObject></svg>`;
         const image = new Image();
         image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
         const canvas = document.createElement("canvas");
-        canvas.width = (width + 32) * 2;
-        canvas.height = (height + 80) * 2;
-        const ctx = canvas.getContext("2d");
-        ctx.scale(2, 2);
-        ctx.fillStyle = getComputedStyle(card).backgroundColor;
-        ctx.fillRect(0, 0, width + 32, height + 80);
-        ctx.fillStyle = getComputedStyle(card).color;
-        ctx.font = "bold 12px system-ui";
-        const logo = await fetch(chrome.runtime.getURL("icons/icon48.png"))
-            .then(response => response.blob())
-            .then(blob => createImageBitmap(blob))
-            .catch(() => null);
-        const brandLeft = width + 16 - ctx.measureText("SFU Helper").width;
-        const logoLeft = brandLeft - (logo ? 23 : 0);
-        if (logo) {
-            ctx.drawImage(logo, logoLeft, 10, 18, 18);
-            logo.close();
-        }
-        ctx.fillText(title, 16, 24, logoLeft - 28);
-        ctx.textAlign = "right";
-        ctx.fillText("SFU Helper", width + 16, 24);
-        ctx.textAlign = "left";
-        ctx.font = "bold 16px system-ui";
-        ctx.fillText(label, 16, 48, width);
+        const ctx = SFUSnapshotFrame.draw(canvas, width + 32, height + 80, 16, title, label, SFUSnapshotFrame.palette(card.dataset.theme));
         await image.decode();
         ctx.drawImage(image, 16, 64);
         return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("PNG encoding failed"))));
@@ -8353,44 +8415,27 @@ CourSys history: ${teachingText}${currentLabel}`;
             sortScore: calculateCourseRankingSortScore(professors)
         }, "info", "courseRanking");
 
-        let body = keepFrame && card.querySelector(".sfu-course-card-body");
-        if (!body) {
-            const prerequisites = card.querySelector('[data-course-card-section="prerequisites"]');
-            card.innerHTML = "";
-            const header = document.createElement("div");
-            header.className = "sfu-course-hover-header";
-            header.innerHTML = `
-                <div class="sfu-course-hover-heading">
-                    <div class="sfu-course-hover-kicker">Course ranking</div>
-                    ${courseHoverTitle(courseCode)}
-                </div>
-                <div class="sfu-course-hover-actions">
-                    <div class="sfu-course-hover-count" aria-label="${escapeHtml(professors.length || 0)} unique instructors found" title="${escapeHtml(professors.length || 0)} unique instructors found in CourSys history for this course.">
-                        ${escapeHtml(professors.length || 0)}
-                    </div>
-                    <button type="button" class="sfu-course-hover-close sfu-course-layout-edit" aria-label="Customize course card" title="Customize course card" aria-expanded="false">✎</button>
-                    <button type="button" class="sfu-course-hover-close" data-sfu-course-card-close aria-label="Close course ranking">×</button>
-                </div>
+        const body = card.querySelector(".sfu-course-card-body");
+        const loading = body.querySelector(":scope > .sfu-rmp-ranking-skeleton");
+        if (loading) {
+            const close = card.querySelector("[data-sfu-course-card-close]");
+            const actions = document.createElement("div");
+            actions.className = "sfu-course-hover-actions";
+            actions.innerHTML = `
+                <div class="sfu-course-hover-count"></div>
+                <button type="button" class="sfu-course-hover-close sfu-course-layout-edit" aria-label="Customize course card" title="Customize course card" aria-expanded="false">✎</button>
             `;
-            card.appendChild(header);
-            body = document.createElement("div");
-            body.className = "sfu-course-card-body";
-            card.appendChild(body);
-            const editButton = header.querySelector(".sfu-course-layout-edit");
+            close.before(actions);
+            actions.appendChild(close);
+            const editButton = actions.querySelector(".sfu-course-layout-edit");
             editButton.addEventListener("click", () => openCourseCardLayoutEditor(editButton, body));
-            if (prerequisites) {
-                body.appendChild(prerequisites);
-            } else {
-                body.insertAdjacentHTML("afterbegin", coursePrerequisiteSectionPlaceholder());
-                updateCoursePrerequisiteSummary(card, normalized);
-            }
-        } else {
-            const count = card.querySelector(".sfu-course-hover-count");
-            if (count) {
-                count.textContent = String(professors.length);
-                count.setAttribute("aria-label", professors.length + " unique instructors found");
-                count.title = professors.length + " unique instructors found in CourSys history for this course.";
-            }
+            loading.remove();
+        }
+        const count = card.querySelector(".sfu-course-hover-count");
+        if (count) {
+            count.textContent = String(professors.length);
+            count.setAttribute("aria-label", professors.length + " unique instructors found");
+            count.title = professors.length + " unique instructors found in CourSys history for this course.";
         }
 
         function section(id) {
@@ -8403,6 +8448,8 @@ CourSys history: ${teachingText}${currentLabel}`;
             return element;
         }
 
+        const planner = section("planner");
+        if (!planner.firstElementChild) renderCoursePlan(planner, normalized);
         const instructor = section("current");
         const currentNames = courseHoverState.currentInstructorNames;
         if (currentNames.length) {
@@ -8605,6 +8652,11 @@ CourSys history: ${teachingText}${currentLabel}`;
             const [ranking, layout] = await withRmpSkeleton(loading, Promise.all([
                 getCourseProfessorRankings(normalized, { highPriority: true, onStage: rankingStage(loading) }),
                 loadCourseCardLayout().then(layout => {
+                    const planner = document.createElement("div");
+                    planner.dataset.courseCardSection = "planner";
+                    planner.hidden = layout.hidden.includes("planner");
+                    renderCoursePlan(planner, normalized);
+                    loading.before(planner);
                     const grid = loading.querySelector(".sfu-loading-grid");
                     for (const id of layout.order) {
                         const panel = grid.querySelector(`[data-loading-section="${id}"]`);
@@ -8629,26 +8681,11 @@ CourSys history: ${teachingText}${currentLabel}`;
             });
         } catch {
             if (courseHoverState.requestId !== requestId || courseHoverState.currentCourseCode !== normalized || courseHoverState.target !== target) return;
-            const prerequisites = card.querySelector('[data-course-card-section="prerequisites"]');
-            card.innerHTML = `
-                <div class="sfu-course-hover-header">
-                    <div class="sfu-course-hover-heading">
-                        <div class="sfu-course-hover-kicker">Course ranking</div>
-                        ${courseHoverTitle(normalized)}
-                    </div>
-                    <button type="button" class="sfu-course-hover-close" data-sfu-course-card-close aria-label="Close course ranking">×</button>
-                </div>
-                <div class="sfu-course-card-body">
-                    <div class="sfu-course-hover-subtitle">Could not load CourSys/RMP rankings.</div>
-                </div>
-            `;
-            const body = card.querySelector(".sfu-course-card-body");
-            if (prerequisites) {
-                body.prepend(prerequisites);
-            } else {
-                body.insertAdjacentHTML("afterbegin", coursePrerequisiteSectionPlaceholder());
-                updateCoursePrerequisiteSummary(card, normalized);
-            }
+            const error = document.createElement("div");
+            error.className = "sfu-course-hover-subtitle";
+            error.textContent = "Could not load CourSys/RMP rankings.";
+            if (loading.isConnected) loading.replaceWith(error);
+            else card.querySelector(".sfu-course-card-body")?.appendChild(error);
             positionCourseHoverCard(target, card);
         }
     }

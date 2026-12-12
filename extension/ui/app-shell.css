@@ -117,7 +117,7 @@
   white-space: nowrap;
   transition: color .16s ease, background .16s ease, transform .16s ease, box-shadow .16s ease;
 }
-.sfuh-primary-nav a > span { display: grid; place-items: center; width: 17px; height: 17px; flex: 0 0 auto; font-size: 13px; }
+.sfuh-primary-nav a > svg { flex: none; }
 .sfuh-primary-nav a:hover { color: var(--sfuh-text); background: color-mix(in srgb, var(--sfuh-surface-strong) 82%, transparent); }
 .sfuh-primary-nav a[aria-current="page"],
 .sfuh-primary-nav a[data-navigation-target="true"] {

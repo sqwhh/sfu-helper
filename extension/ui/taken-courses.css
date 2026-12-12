@@ -1872,3 +1872,41 @@ a:focus-visible {
   gap: inherit;
 }
 .sfu-planner-stage { grid-column: 1 / -1; }
+
+.course-record-grade { position: relative; }
+.course-record-grade::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  width: 6px;
+  height: 6px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+.grade-input { padding-right: 26px; }
+#grade-options-list {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  width: 104px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--panel-strong);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+#grade-options-list [role="option"] {
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+}
+#grade-options-list [aria-selected="true"] { color: var(--accent); font-weight: 700; }
+#grade-options-list .active { background: var(--accent-soft); }
+#grade-options-list [role="option"]:hover { background: var(--control); }

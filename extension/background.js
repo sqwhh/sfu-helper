@@ -256,13 +256,17 @@ function canAccessExtra(key, context, write) {
   return (key === wqbData || key === STORAGE_PREFIX + "program-progress-preferences") && calendarOrigins.has(context.origin);
 }
 
-function academicProjection(settings, context) {
-  if (fullSettings(context)) return settings;
+function academicCode(item) {
+  const raw = typeof item === "string" ? item : item?.course || item?.code || item?.courseCode;
+  const match = typeof raw === "string" && raw.match(/\b([a-z]{2,6})[\s._-]*(\d{3}[a-z]?)\b/i);
+  return match ? (match[1] + match[2]).toUpperCase() : "";
+}
+
+function academicCodes(settings) {
   const codes = new Set();
-  const add = course => {
-    const raw = typeof course === "string" ? course : course?.course || course?.code || course?.courseCode;
-    const match = typeof raw === "string" && raw.match(/\b([a-z]{2,6})[\s._-]*(\d{3}[a-z]?)\b/i);
-    if (match) codes.add((match[1] + match[2]).toUpperCase());
+  const add = item => {
+    const code = academicCode(item);
+    if (code) codes.add(code);
   };
   const courses = settings?.takenCourses;
   if (Array.isArray(courses)) courses.forEach(add);
@@ -275,6 +279,12 @@ function academicProjection(settings, context) {
       }
     }
   }
+  return [...codes];
+}
+
+function academicProjection(settings, context) {
+  if (fullSettings(context)) return settings;
+  const semesters = settings?.takenCourseSemesters;
   const recordFields = new Set(["course", "code", "courseCode", "grade", "credits", "status", "source",
     "wqb", "wqbVerified", "wqbSource", "section", "wqbDetails"]);
   const projectRecord = value => typeof value === "string" ? value : Object.fromEntries(
@@ -286,7 +296,7 @@ function academicProjection(settings, context) {
       ["credits", "wqb", "wqbSource", "wqbVerified", "designation"].includes(key)))]
   ));
   return {
-    takenCourses: [...codes],
+    takenCourses: academicCodes(settings),
     takenCourseSemesters: (Array.isArray(semesters) ? semesters : []).filter(record).map(semester => ({
       termId: semester.termId, label: semester.label, courses: projectList(semester.courses),
       courseRecords: projectList(semester.courseRecords), courseDetails: projectList(semester.courseDetails),
@@ -295,6 +305,53 @@ function academicProjection(settings, context) {
     takenCourseCreditCatalog: settings.takenCourseCreditCatalog || settings.courseCreditCatalog || {},
     takenCourseDetails: details
   };
+}
+
+// Ordinary course pages only see a projection of academic data. Edit one planned course
+// against the latest private record without accepting a replacement history.
+async function planCourse({ course, termId, remove = false }) {
+  if (typeof course !== "string" || !/^[A-Z]{2,5}\d{3}[A-Z]?$/.test(course)
+      || !SFUSettingsStorage.upcomingTerms().includes(termId)) return rejectRequest();
+  const { store } = await state();
+  const settings = store.settings || {};
+  const semesters = settings.takenCourseSemesters || [];
+  const existing = semesters.find(item => item.termId === termId);
+  const semester = existing || { termId };
+  const courses = Array.isArray(semester.courses) ? semester.courses : academicCodes({takenCourses: semester.courses});
+  const records = semester.courseRecords || [];
+  const matches = item => academicCode(item) === course;
+  const updated = { ...semester };
+  if (remove === true) {
+    // Recheck the stored status in case a different tab edited the plan.
+    const targets = records.filter(matches);
+    if (!targets.length) return { ok: true };
+    if (targets.some(item => item.status !== "Planned" || item.grade) ||
+        courses.some(item => matches(item) && typeof item !== "string") ||
+        [...(semester.courseDetails || []), ...(semester.items || [])].some(matches)) return rejectRequest();
+    updated.courses = courses.filter(item => !matches(item));
+    updated.courseRecords = records.filter(item => !matches(item));
+  } else {
+    if (remove !== false) return rejectRequest();
+    if (academicCodes({ takenCourseSemesters: [semester] }).includes(course)) return { ok: true };
+    const credits = settings.takenCourseCreditCatalog?.[course] ?? settings.courseCreditCatalog?.[course] ?? null;
+    const planned = { course, credits, grade: "", status: "Planned", source: "manual", updatedAt: new Date().toISOString() };
+    updated.courses = [...courses, course];
+    updated.courseRecords = [...records, planned];
+  }
+  const revision = revisionFor(store) + 1;
+  const next = {
+    ...settings,
+    takenCourseSemesters: existing
+      ? semesters.map(item => item === semester ? updated : item)
+      : [...semesters, updated]
+  };
+  // Keep the flat index if another semester still contains this course.
+  if (remove) next.takenCourses = academicCodes({takenCourses: settings.takenCourses}).filter(code => code !== course);
+  next.takenCourses = academicCodes(next);
+  if (!semesters.length && !settings.takenCoursesStartTerm) next.takenCoursesStartTerm = SFUSettingsStorage.plannerTerm();
+  await SFUAcademicStore.write({ ...store, settings: next, revision });
+  await chrome.storage.local.set({ [revisionKey]: revision });
+  return { ok: true };
 }
 
 async function commitStorage(previous, changes, context, expectedRevision, automatic) {
@@ -367,6 +424,7 @@ async function fetchPublic(operation, message) {
 }
 
 const routes = new Map([
+  ["SFU_PLAN_COURSE", authorized("feature", message => serialStorageChange(() => planCourse(message)))],
   ["SFU_HELPER_OPEN_EXTENSION_PAGE", authorized("feature", async message => {
     if (!ALLOWED_EXTENSION_PAGES.has(message.page)) return rejectRequest();
     const tab = await chrome.tabs.create({ url: chrome.runtime.getURL(message.page), active: true });
@@ -397,7 +455,8 @@ const routes = new Map([
     if (message.keys.includes(settingsKey)) {
       const projected = academicProjection({ ...emptyAcademicSettings, ...current.store.settings }, context);
       data[settingsKey] = message.view === "taken-codes"
-        ? { takenCourses: projected.takenCourses, takenCoursesHideEnabled: current.settings.takenCoursesHideEnabled,
+        ? { takenCourses: SFUSettingsStorage.coursesToHide(projected.takenCourses, projected.takenCourseSemesters),
+          takenCoursesHideEnabled: current.settings.takenCoursesHideEnabled,
           helperEnabled: current.settings.helperEnabled }
         : { ...current.settings, ...projected };
     }

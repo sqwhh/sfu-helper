@@ -109,3 +109,39 @@ test('Allowed sender check rejects a document on another host', async () => {
     ...featureSender, url: 'https://sfu.example.test/browse/', origin: 'https://sfu.example.test'
   })).ok, false);
 });
+
+test('Course Planner offers the next three terms and appends once without replacing history', async () => {
+  const r = worker();
+  const { key, upcomingTerms, plannerTerm } = r.c.SFUSettingsStorage;
+  assert.deepEqual(plain(upcomingTerms(new Date(2026, 11, 11))), ['2027-spring','2027-summer','2027-fall']);
+  assert.deepEqual(plain(upcomingTerms(new Date(2027, 3, 30))), ['2027-summer','2027-fall','2028-spring']);
+  const [termId, next] = upcomingTerms();
+  const read = () => r.send({ type:'SFU_STORAGE_GET', keys:[key] }, extensionSender);
+  const original = {course:'MATH152',grade:'A',status:'Taken',privateNote:'unchanged'};
+  const settings = {takenCourseSemesters:[{termId,courseRecords:[original]}],takenCourseCreditCatalog:{CMPT379:3}};
+  const saved = await r.send({type:'SFU_STORAGE_SET',data:{[key]:settings},revision:(await read()).revision},extensionSender);
+  assert.ok(saved.ok);
+  const plan = {type:'SFU_PLAN_COURSE',course:'CMPT379',termId};
+  assert.equal((await r.send({...plan,termId:plannerTerm()})).ok,false);
+  assert.equal((await r.send({...plan,course:'invalid'})).ok,false);
+  for (const result of await Promise.all([r.send(plan),r.send(plan),r.send({...plan,course:'MATH152'}),r.send({...plan,termId:next})])) assert.ok(result.ok);
+  const result = await read();
+  assert.equal(result.revision, saved.revision+2);
+  const [one,two] = result.data[key].takenCourseSemesters;
+  assert.deepEqual(plain(one.courseRecords[0]),original);
+  assert.equal(one.courseRecords.length,2);
+  assert.equal(one.courseRecords[1].status,'Planned');
+  assert.equal(one.courseRecords[1].credits,3);
+  assert.equal(two.courseRecords[0].grade,'');
+  await r.send({...plan,course:'MATH152',termId:next});
+  const filter = await r.send({type:'SFU_STORAGE_GET',keys:[key],view:'taken-codes'});
+  assert.deepEqual(plain(filter.data[key].takenCourses),['MATH152']);
+  assert.equal((await r.send({...plan,course:'MATH152',remove:true})).ok,false);
+  assert.ok((await r.send({...plan,remove:true})).ok);
+  assert.ok((await r.send({...plan,remove:true})).ok);
+  const remaining=(await read()).data[key];
+  assert.deepEqual(plain(remaining.takenCourseSemesters[0].courseRecords),[original]);
+  assert.ok(remaining.takenCourses.includes('CMPT379'));
+  assert.ok((await r.send({...plan,termId:next,remove:true})).ok);
+  assert.deepEqual(plain((await read()).data[key].takenCourses),['MATH152']);
+});

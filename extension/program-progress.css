@@ -108,3 +108,33 @@ html[data-sfu-helper-dark-reader="on"] .sfu-units-headline > span { color:#79d8a
 html[data-sfu-helper-dark-reader="on"] .sfu-units-choice select { background:#243637; color:#e5edef; border-color:var(--sfu-p-line); }
 @media(max-width:600px) { .sfu-program-units { padding:16px; } .sfu-units-headline strong { font-size:21px; } }
 html[data-sfu-helper-dark-reader="on"] .sfu-program-units .sfu-program-kicker { color:#aacabd; }
+
+/* Calendar annotations sit directly on the page, outside the progress panel. */
+html[data-sfu-helper-dark-reader="on"] {
+  & :is(.sfu-program-course-status, .sfu-program-group-status, .sfu-program-section-status,
+        .sfu-program-path-status, .sfu-wqb-status) {
+    color: #b4bdc4;
+    background: #303539;
+
+    &[data-state="completed"] { color: #9fcbb4; background: #233b32; }
+    &[data-state="in-progress"] { color: #a8c7e2; background: #253747; }
+    &[data-state="planned"] { color: #c3b8de; background: #353043; }
+    &[data-state="alternative"] { color: #a2b8af; background: #2b3531; }
+    &[data-state="review"], &[data-equivalent="true"] { color: #d7be8d; background: #403524; }
+  }
+
+  & .sfu-wqb-designations { color: #acb6bf; }
+  & .course[data-sfu-program-state] {
+    border-left-color: #464d52;
+    &[data-sfu-program-state="completed"] { border-left-color: #426e5a; }
+    &[data-sfu-program-state="in-progress"] { border-left-color: #476782; }
+    &[data-sfu-program-state="planned"] { border-left-color: #615774; }
+    &[data-sfu-program-state="review"], &[data-sfu-program-equivalent="true"] { border-left-color: #826942; }
+  }
+
+  & .course .sfu-course-r-pill {
+    --sfu-program-r-bg: #763137;
+    --sfu-program-r-text: #f6dcde;
+    &:is(:hover, :focus-visible) { --sfu-program-r-bg: #a32932; }
+  }
+}

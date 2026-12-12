@@ -25,24 +25,27 @@
       layer.append(shape);
     }
     return target => {
-      if (reduced.matches || !layer.childElementCount || !target?.isConnected || !target.getClientRects().length) return;
+      if (reduced.matches || !layer.childElementCount) return;
+      const targets = (Array.isArray(target) ? target : [target])
+        .filter(node => node?.isConnected && node.getClientRects().length);
+      if (!targets.length) return;
       // Deferred slots can move while data is loading (scrolling or a layout change).
       const current = slot?.getBoundingClientRect();
       layer.style.left = (origin.left + (anchor ? current.left - anchor.left : 0)) + "px";
       layer.style.top = (origin.top + (anchor ? current.top - anchor.top : 0)) + "px";
       document.body.append(layer);
-      target.classList.add("sfu-skeleton-transition");
+      for (const node of targets) node.classList.add("sfu-skeleton-transition");
       const controller = new AbortController();
       const dismiss = () => layer.remove();
       for (const event of ["scroll", "resize", "pointerdown", "keydown"]) {
         window.addEventListener(event, dismiss, {capture: true, passive: true, signal: controller.signal});
       }
-      const animations = [...target.getAnimations(), ...layer.getAnimations()]
+      const animations = [...targets, layer].flatMap(node => node.getAnimations())
         .filter(animation => animation.animationName === "sfu-content-in");
       Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
         controller.abort();
         dismiss();
-        target.classList.remove("sfu-skeleton-transition");
+        for (const node of targets) node.classList.remove("sfu-skeleton-transition");
       });
     };
   }
@@ -52,11 +55,14 @@
     if (reduced.matches || !source.isConnected) return;
     const reveal = capture(source);
     const parent = source.parentElement;
-    const card = source.closest("#sfu-course-hover-card");
+    // The ranking placeholder is replaced by several sibling sections.
+    // Prerequisites and the planner are already interactive and stay in place.
+    const retained = source.matches(".sfu-course-card-body > .sfu-rmp-ranking-skeleton") ? new Set(parent.children) : null;
     const index = Array.prototype.indexOf.call(parent.children, source);
     requestAnimationFrame(() => {
       if (source.isConnected) return reveal(source);
-      if (!parent.isConnected) return reveal(card?.querySelector(".sfu-course-card-body"));
+      if (!parent.isConnected) return;
+      if (retained) return reveal([...parent.children].filter(node => !retained.has(node)));
       if (source.matches(".sfu-rmp-scope-skeleton,.sfu-rmp-prediction-placeholder")) return reveal(parent);
       reveal(parent.children[index]);
     });

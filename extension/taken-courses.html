@@ -19,8 +19,8 @@
 <span class="sfuh-brand-copy"><small>SFU Helper</small><strong>Course planner</strong></span>
 </a>
 <nav aria-label="Main navigation" class="sfuh-primary-nav">
-<a data-app-page="courses" href="taken-courses.html"><span aria-hidden="true">▦</span>Course planner</a>
-<a data-app-page="settings" href="settings.html"><span aria-hidden="true">⚙</span>Settings</a>
+<a data-app-page="courses" href="taken-courses.html"><svg aria-hidden="true" width="17" height="17"><use href="ui/tool-icons.svg#planner"/></svg>Course planner</a>
+<a data-app-page="settings" href="settings.html"><svg aria-hidden="true" width="17" height="17"><use href="ui/tool-icons.svg#settings"/></svg>Settings</a>
 </nav>
 <div class="sfuh-appbar-tools planner-summary" aria-label="Academic progress summary">
 <div class="sfuh-stat"><strong id="total-count"><span class="sfu-skeleton-value sfu-skeleton-deferred" role="status" aria-label="Loading"><i class="sfu-rmp-skeleton-shape"></i></span></strong><span>credits</span></div>
@@ -113,12 +113,13 @@
 <button class="ghost" id="close-page" type="button">Close tab</button>
 </footer>
 </main>
-<datalist id="grade-options-list"></datalist>
+<div id="grade-options-list" role="listbox" aria-label="Grades" popover="manual"></div>
 <script src="core/settings-storage.js"></script>
 <script src="data/coursediggers-map.js"></script>
 <script src="course-credits.js"></script>
 <script src="modules/course-manager-ui.js"></script>
 <script src="ui/app-navigation.js"></script>
+<script src="ui/snapshot-frame.js"></script>
 <script src="share-snapshot.js"></script>
 <script src="ui/taken-courses.js"></script>
 </body>
