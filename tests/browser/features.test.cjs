@@ -652,7 +652,7 @@ test('Course R places chances by the rankings, expands a single list, and links 
  }, {calendarUrl, prerequisite});
  await page.addStyleTag({path: path.join(ROOT, 'ui/skeleton.css')});
  await page.addStyleTag({path: path.join(ROOT, 'course-insights.css')});
- await modules(page, ['ui/skeleton.js', 'data/coursediggers-map.js', 'modules/course-data.js', 'modules/course-insights.js', 'modules/prerequisites.js', 'content.js']);
+ await modules(page, ['ui/skeleton.js', 'data/coursediggers-map.js', 'modules/course-data.js', 'modules/course-insights.js', 'modules/prerequisites.js', 'data/prerequisite-tree.js', 'modules/prerequisite-tree.js', 'content.js']);
  await page.locator('.sfu-course-r-pill').click();
 
  const card = page.getByRole('dialog', {name: 'Course professor ranking'});
@@ -841,7 +841,12 @@ test('Course R places chances by the rankings, expands a single list, and links 
  const visibleSections = card.locator('.sfu-course-card-body > :visible');
  assert.ok((await gapsBetween(visibleSections)).every(gap => gap === 10));
  await pencil.click();
- assert.deepEqual(await gapsBetween(editor.locator('ol > li')), [4, 4, 4, 4, 4, 4, 4, 4, 4]);
+ assert.deepEqual(await gapsBetween(editor.locator('ol > li')), Array(10).fill(4));
+ const treeToggle = editor.getByRole('checkbox', {name: 'Course Prerequisite Tree'});
+ await treeToggle.uncheck();
+ await card.locator('.sfu-tree').waitFor({state:'hidden'});
+ await treeToggle.check();
+ await card.locator('.sfu-tree').waitFor();
  const capacityToggle = editor.getByRole('checkbox', {name: 'Seat capacity by semester'});
  const capacityPanel = card.locator('[data-course-card-section="capacity"]');
  await capacityToggle.uncheck();
@@ -1280,5 +1285,67 @@ test('CourSys restores rows when startup settings stall and applies a late filte
  await page.evaluate(()=>resolveFilter({takenCourses:['CMPT120']}));
  await first.waitFor({state:'hidden',timeout:1500});
  assert.ok(await page.locator('#courses tbody tr').last().isVisible());
+ assert.deepEqual(errors,[]);
+});
+
+test('R menu prerequisite tree pages, filters and refocuses without changing the ranking', async t => {
+ const html = '<div id="flip_area"><div class="course_box"><h4 class="course_title">CMPT 225</h4></div></div>';
+ const seed = {[K+'course-professor-rankings-v19-instructor-forecast:CMPT225:overall']:{
+  savedAt:Date.now(),data:{professors:[],fullData:true,rankingScope:'overall'}
+ }};
+ seed[K+'settings'] = {takenCourseSemesters:[{termId:'2026-fall',courseRecords:[
+  {course:'CMPT125',grade:'A'}, {course:'CMPT225',grade:'B'}, {course:'CMPT129',grade:'F'},
+  {course:'CMPT135',grade:'IP'}, {course:'CMPT275',status:'Transfer'}, {course:'CMPT276',status:'Planned'}
+ ]}]};
+ const {page,errors} = await mockPage(browser,'term.html',seed,html,'https://myschedule.erp.sfu.ca');
+ t.after(()=>page.close());
+ page.setDefaultTimeout(5000);
+ await page.evaluate(()=>{
+  const send = chrome.runtime.sendMessage;
+  chrome.runtime.sendMessage = (message, callback) => {
+   const number = message.url?.match(/\/courses\/cmpt\/(\d+)\.html$/)?.[1];
+   const rule = {129:'CMPT 120',213:'CMPT 225 with a minimum grade of C-',276:'CMPT 225 with a minimum grade of A'}[number];
+   if (!rule) return send(message,callback);
+   const response = {status:200,responseText:'<main><h1>CMPT '+number+'</h1><p>Prerequisite: '+rule+'</p></main>'};
+   callback?.(response);
+   return Promise.resolve(response);
+  };
+ });
+ await page.addStyleTag({path:path.join(ROOT,'course-insights.css')});
+ await modules(page,['modules/course-data.js','modules/course-insights.js','modules/prerequisites.js',
+  'data/prerequisite-tree.js','modules/prerequisite-tree.js','ui/snapshot-frame.js','content.js']);
+ await page.locator('.sfu-course-r-pill').click();
+ const tree = page.locator('.sfu-tree');
+ await tree.locator('summary').click();
+ await tree.locator('.tree-center').waitFor();
+ assert.equal(await tree.locator('.tree-right .tree-node').count(),3);
+ assert.equal(await tree.locator('.tree-left .tree-node').count(),3);
+ await tree.locator('.tree-status[data-state="met"]').first().waitFor();
+ const status = code => tree.locator('[data-tree-course="'+code+'"] .tree-status');
+ await status('CMPT276').filter({hasText:'Not yet'}).waitFor();
+ assert.equal(await status('CMPT213').textContent(),'Can take');
+ assert.equal(await status('CMPT276').textContent(),'Not yet');
+ assert.equal(await status('CMPT225').textContent(),'Passed');
+ assert.equal(await status('CMPT135').textContent(),'In progress');
+ assert.equal(await tree.locator('a').count(),0);
+ const search = await tree.getByRole('searchbox').boundingBox();
+ assert.ok(search.width <= 220 && search.height <= 24);
+ const passed = () => tree.locator('.tree-passed strong').allTextContents();
+ assert.deepEqual(await passed(),['CMPT 125','CMPT 225','CMPT 275']);
+ assert.equal(await tree.locator('.tree-stack path').count(),6);
+ await tree.getByRole('button',{name:'Next Leads to'}).click();
+ assert.equal(await tree.locator('.tree-right .tree-pager span').textContent(),'4–6');
+ await tree.getByRole('searchbox').fill('cmpt 379');
+ assert.equal(await tree.locator('.tree-stack path').count(),1);
+ await status('CMPT379').filter({hasText:'Review'}).waitFor();
+ await tree.locator('.tree-right .tree-node').click();
+ assert.equal(await tree.locator('.tree-center strong').textContent(),'CMPT 379');
+ await tree.getByRole('button',{name:'Back to CMPT 225'}).click();
+ assert.equal(await tree.locator('.tree-center strong').textContent(),'CMPT 225');
+ assert.deepEqual(await passed(),['CMPT 125','CMPT 225','CMPT 275']);
+ await page.setViewportSize({width:360,height:740});
+ await tree.getByRole('searchbox').fill('CMPT 12');
+ assert.equal(await tree.locator('.tree-left path').count(),2);
+ assert.ok(await tree.evaluate(node=>node.scrollWidth<=node.clientWidth));
  assert.deepEqual(errors,[]);
 });

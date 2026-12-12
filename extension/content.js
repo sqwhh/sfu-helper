@@ -638,6 +638,7 @@ function isSfuHelperHtmlDocument() {
             if (!historyChanged && changedKeys.length === 1) return changedKeys;
         }
         if (historyChanged) {
+            if (openCardState) window.SFUPrerequisiteTree?.refresh(courseHoverState.card, after);
             document.querySelectorAll(".sfu-course-r-pill").forEach(pill=>getCoursePrerequisites(pill.dataset.sfuCourseRankCourse,pill).then(data=>paintPrerequisiteBadge(pill,window.SFUPrerequisites.evaluate(data.text,loadSettings()))));
             if (courseHoverState.card && !courseHoverState.card.hidden) updateCoursePrerequisiteSummary(courseHoverState.card,courseHoverState.currentCourseCode);
         }
@@ -7832,6 +7833,7 @@ CourSys history: ${teachingText}${currentLabel}`;
 
     const COURSE_CARD_SECTIONS = {
         prerequisites: "Prerequisites",
+        prerequisiteTree: "Course Prerequisite Tree",
         planner: "Course Planner",
         current: "Section instructor",
         rankScope: "Rank professors by",
@@ -7850,6 +7852,9 @@ CourSys history: ${teachingText}${currentLabel}`;
         const order = savedOrder.map(id => id === "forecast" && !savedOrder.includes("current") ? "current" : id);
         if (order.includes("prerequisites") && !order.includes("planner")) {
             order.splice(order.indexOf("prerequisites") + 1, 0, "planner");
+        }
+        if (order.includes("prerequisites") && !order.includes("prerequisiteTree")) {
+            order.splice(order.indexOf("prerequisites") + 1, 0, "prerequisiteTree");
         }
         const rankingsIndex = order.indexOf("rankings");
         if (rankingsIndex !== -1 && !order.includes("rankScope")) order.splice(rankingsIndex, 0, "rankScope");
@@ -8856,7 +8861,12 @@ CourSys history: ${teachingText}${currentLabel}`;
                     planner.dataset.courseCardSection = "planner";
                     planner.hidden = layout.hidden.includes("planner");
                     renderCoursePlan(planner, normalized);
-                    loading.before(planner);
+                    const tree = document.createElement("div");
+                    tree.dataset.courseCardSection = "prerequisiteTree";
+                    tree.hidden = layout.hidden.includes("prerequisiteTree");
+                    window.SFUPrerequisiteTree?.mount(tree, normalized, loadSettings, code =>
+                        withTimeout(getCoursePrerequisites(code, target), 20000, { text: "" }));
+                    loading.before(tree, planner);
                     const grid = loading.querySelector(".sfu-loading-grid");
                     for (const id of layout.order) {
                         const panel = grid.querySelector(`[data-loading-section="${id}"]`);
