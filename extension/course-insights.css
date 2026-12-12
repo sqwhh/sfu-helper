@@ -1606,11 +1606,10 @@ html[data-sfu-helper-dark-reader="on"] .sfu-outline-loading :is(.sfu-outline-loa
 #sfu-course-hover-card .sfu-plan-terms {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  direction: rtl;
+  direction: ltr;
   gap: 6px;
 }
 #sfu-course-hover-card .sfu-plan-row {
-  direction: ltr;
   display: flex;
   flex-direction: column;
   gap: 5px;

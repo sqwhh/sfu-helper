@@ -1124,7 +1124,7 @@ test('Course R adds the displayed course to a future semester in Course Planner'
  assert.equal(await rows.count(),3);
  assert.ok(await rows.evaluateAll(nodes=>{
   const [a,b,c]=nodes.map(node=>node.getBoundingClientRect());
-  return a.left>b.left && b.left>c.left && a.top===b.top && b.top===c.top;
+  return a.left<b.left && b.left<c.left && a.top===b.top && b.top===c.top;
  }));
  await panel.getByRole('link',{name:/Course Planner/i}).click();
  assert.ok(await page.evaluate(()=>__messages.some(m=>m.type==='SFU_HELPER_OPEN_EXTENSION_PAGE' && m.page==='taken-courses.html')));
