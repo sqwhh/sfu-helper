@@ -380,7 +380,7 @@ function renderCurrentPage() {
         ? "The current tab is SFU Helper settings."
         : "The current tab is an SFU Helper page.";
     if (pill) {
-      pill.textContent = "SFU Helper";
+      pill.textContent = "Current tab";
       pill.className = "status-pill manager";
     }
     return;
@@ -391,7 +391,7 @@ function renderCurrentPage() {
     const enabled = settings.helperEnabled && settings[activeSiteControl];
     if (title) title.textContent = label;
     if (pill) {
-      pill.textContent = enabled ? "Current · On" : "Current · Off";
+      pill.textContent = enabled ? "Enabled" : "Disabled";
       pill.className = enabled ? "status-pill supported" : "status-pill neutral";
     }
     return;
@@ -471,8 +471,7 @@ async function refreshPageStatus() {
   markCurrentSiteFromTab(tab);
   const response = await sendToTab(tab, { type: "SFU_RMP_GET_STATUS" });
   markCurrentSiteFromContentResponse(response);
-  const label = activeSiteControl ? `${SITE_LABELS[activeSiteControl]} detected.` : "Open a supported SFU page for page controls.";
-  setStatus(response && response.status ? response.status : label);
+  setStatus(response?.status || "");
 }
 
 async function persistAndNotify(action, details = {}) {

@@ -26,18 +26,18 @@
 
 * { box-sizing: border-box; }
 body {
-  width: 400px;
+  width: 368px;
   max-width: 100%;
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 12px/1.4 system-ui, sans-serif;
+  font: 12px/1.4 var(--ui-font);
 }
 #app {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
-  padding: 14px;
+  padding: 12px;
 }
 h1, h2, p { margin: 0; }
 h1 { font-size: 17px; letter-spacing: -.5px; }
@@ -102,7 +102,7 @@ button {
 .panel, .student-tool {
   padding: 13px;
   background: var(--panel);
-  border-radius: 15px;
+  border-radius: 13px;
   border: 1px solid var(--line);
   box-shadow: var(--shadow);
 }
@@ -114,12 +114,13 @@ button {
 .student-tool {
   display: grid;
   grid-template-columns: 1fr auto;
+  gap: 2px;
   align-items: start;
   text-align: left;
 }
 .student-tool-icon {
   box-sizing: content-box;
-  padding: 6px;
+  padding: 4px;
   background: color-mix(in srgb, var(--accent) 10%, var(--panel));
   color: var(--accent);
   border-radius: 10px;
@@ -130,20 +131,20 @@ button {
 }
 .open-icon { color: var(--muted); }
 .student-tool strong, .student-tool small { grid-column: 1 / -1; }
-.student-tool strong { margin: 8px 0 1px; }
+.student-tool strong { margin: 4px 0 0; }
 .student-tool small { font-weight: 400; }
-.student-tool:hover, .theme-picker button:hover { border-color: var(--muted); }
+.student-tool:hover { border-color: var(--muted); }
 .student-tool:hover .open-icon { color: var(--accent); }
 
 .page-info { min-width: 0; overflow-wrap: anywhere; }
-.card-heading { justify-content: flex-start; }
+.card-heading { justify-content: flex-start; gap: 5px; flex-wrap: wrap; }
 #current-page-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status-pill {
   flex: none;
   color: var(--muted);
   background: var(--control);
   padding: 4px 8px;
-  border-radius: 15px;
+  border-radius: 13px;
   font-size: 10.5px;
   font-weight: 600;
 }
@@ -154,69 +155,27 @@ button {
 .link-button { padding-block: 5px; margin-bottom: -4px; color: var(--accent); }
 .link-button:hover { text-decoration: underline; text-underline-offset: 3px; }
 
-.theme-picker { gap: 8px; margin: 12px 0 14px; }
+.theme-picker {
+  margin: 10px 0 12px;
+  padding: 3px;
+  gap: 3px;
+  border-radius: 10px;
+  background: var(--control);
+}
 .theme-picker button {
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  padding: 4px;
+  min-height: 32px;
+  border-radius: 8px;
+  color: var(--muted);
 }
+.theme-picker button:hover { color: var(--text); }
 .theme-picker button.active {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
   color: var(--accent);
+  background: var(--panel);
+  box-shadow: var(--shadow);
 }
-.theme-label {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 0 3px;
-  font-size: 11.5px;
-}
-.theme-label::before {
-  content: "";
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 1px solid var(--muted);
-}
-.active .theme-label::before { border: 4px solid var(--accent); width: 4px; height: 4px; }
-
-/* Auto shows halves of the same miniature window in both palettes. */
-.theme-preview {
-  display: block;
-  height: 48px;
-  position: relative;
-  overflow: hidden;
-  border-radius: 7px;
-}
-.theme-preview::before, .theme-preview::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  --paper: #fff;
-  --ink: #536075;
-  --rule: #d3dae4;
-  --canvas: #e9edf3;
-  background:
-    linear-gradient(#bf2b35 0 0) 16% 13px / 8px 8px,
-    linear-gradient(var(--ink) 0 0) 40% 15px / 30% 4px,
-    linear-gradient(var(--rule) 0 0) center 26px / 68% 3px,
-    linear-gradient(var(--rule) 0 0) 28% 33px / 36% 3px,
-    linear-gradient(var(--paper) 0 0) center bottom / 84% 41px,
-    var(--canvas);
-  background-repeat: no-repeat;
-}
-.theme-preview::after {
-  --paper: #272f3e;
-  --ink: #e7ebf2;
-  --rule: #4b566b;
-  --canvas: #111722;
-}
-[data-value="auto"] .theme-preview::after { clip-path: inset(0 0 0 50%); }
-[data-value="light"] .theme-preview::after { display: none; }
 .site-theme { padding-top: 12px; border-top: 1px solid var(--line); }
 #app[data-helper-enabled="false"] :is(.current-page-card, .site-theme) { opacity: .7; }
+.popup-footer:has(#status:empty) { display: none; }
 .popup-footer { color: var(--muted); font-size: 11px; text-align: center; overflow-wrap: anywhere; }
 @media (max-width: 350px) {
   #app { padding: 10px; }

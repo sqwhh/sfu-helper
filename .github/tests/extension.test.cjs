@@ -53,12 +53,51 @@ test('The installed extension adds working page controls and applies settings fr
   const courSys = await context.newPage();
   await courSys.goto(courSysUrl);
   await courSys.locator('button.sfu-course-r-pill[data-sfu-course-rank-course="CMPT225"]').click();
-  await courSys.locator('#sfu-course-hover-card').waitFor();
-  await courSys.close();
-
+  assert.equal(await worker.evaluate(async () => (await chrome.sidePanel.getPanelBehavior()).openPanelOnActionClick), false);
   const popup = await context.newPage();
   await popup.setViewportSize({ width: 400, height: 600 });
   await popup.goto(`${extensionOrigin}/${manifest.action.default_popup}`);
+  const expectPanelCourse = course => popup.waitForFunction(({ path, course }) => {
+    const panel = chrome.extension.getViews().find(view => view.location.pathname === '/' + path);
+    const card = panel?.document.querySelector('#sfu-course-hover-card:not([hidden])');
+    return card?.querySelector('.sfu-course-hover-title')?.innerText.includes(course)
+      && card.querySelector('[data-course-card-section="planner"]') !== null;
+  }, { path: manifest.side_panel.default_path, course });
+  await expectPanelCourse('CMPT 225');
+  const panels = await worker.evaluate(() => chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL'] }));
+  assert.equal(panels[0].documentUrl, `${extensionOrigin}/${manifest.side_panel.default_path}`);
+  await popup.waitForFunction(() => {
+    const panel = chrome.extension.getViews().find(view => view.location.pathname === '/course-panel.html');
+    return panel?.document.querySelector('.course-section-menu option[value="planner"]');
+  });
+  assert.equal(await popup.evaluate(() => {
+    const panel = chrome.extension.getViews().find(view => view.location.pathname === '/course-panel.html');
+    const menu = panel.document.querySelector('.course-section-menu');
+    menu.value = 'planner';
+    menu.dispatchEvent(new panel.Event('change'));
+    return panel.document.activeElement.dataset.courseCardSection;
+  }), 'planner');
+  assert.deepEqual(await popup.evaluate(() => {
+    const panel = chrome.extension.getViews().find(view => view.location.pathname === '/course-panel.html');
+    const card = panel.document.querySelector('#sfu-course-hover-card');
+    card.scrollTop = 180;
+    const before = card.scrollTop;
+    card.querySelector('.sfu-course-layout-edit').click();
+    const editor = card.querySelector('.sfu-course-layout-editor');
+    const atTop = card.scrollTop === 0;
+    editor.querySelector('[data-layout-cancel]').click();
+    return { atTop, restored: before > 0 && card.scrollTop === before && !editor.isConnected };
+  }), { atTop: true, restored: true });
+  await courSys.bringToFront();
+  await courSys.locator('#courses tbody').evaluate(body => {
+    const row = body.insertRow();
+    for (const value of ['Spring 2027', 'MATH 154 D100', 'TBA']) row.insertCell().textContent = value;
+  });
+  await courSys.locator('button.sfu-course-r-pill[data-sfu-course-rank-course="MATH154"]').click();
+  await expectPanelCourse('MATH 154');
+  assert.equal(await courSys.locator('#sfu-course-hover-card:visible').count(), 0);
+  await courSys.close();
+  await popup.bringToFront();
   const toggle = popup.locator('[data-control="helperEnabled"]');
   const on = toggle.getByRole('button', { name: 'On', exact: true });
   const off = toggle.getByRole('button', { name: 'Off', exact: true });

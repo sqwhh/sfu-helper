@@ -2,6 +2,26 @@
   "use strict";
 
   const page = document.body?.dataset?.appPage || "";
+  // Show feedback briefly when the full status line is below the viewport.
+  const status = document.getElementById("status");
+  if (status) {
+    const notice = document.createElement("div");
+    notice.className = "sfuh-notice";
+    notice.hidden = true;
+    notice.setAttribute("aria-hidden", "true");
+    document.body.append(notice);
+    let timer;
+    new MutationObserver(() => {
+      clearTimeout(timer);
+      notice.hidden = true;
+      if (!status.textContent || status.getBoundingClientRect().top < innerHeight ||
+          status.textContent.startsWith("Ready.") || status.textContent.includes("Open a supported SFU page")) return;
+      notice.textContent = status.textContent;
+      notice.hidden = false;
+      timer = setTimeout(() => { notice.hidden = true; }, 3500);
+    }).observe(status, { childList: true });
+  }
+
   let navigationPending = false;
   let navigationTimer = 0;
   const currentLink = document.querySelector(`.sfuh-primary-nav [data-app-page="${page}"]`);

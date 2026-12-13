@@ -186,7 +186,12 @@ test('Installed SFU dark mode handles the login flow, PeopleSoft frames and resp
     await setTheme({ theme: 'auto', sfuDarkModeEnabled: false });
     await page.goto(scheduleUrl);
     await page.locator('.sfu-course-r-pill').first().click();
-    const card = page.locator('#sfu-course-hover-card');
+    // Playwright emulates media per page. Load the side panel document in
+    // this window so it reads the same course selection as the native panel.
+    const panel = await context.newPage();
+    await panel.emulateMedia({ colorScheme: 'light' });
+    await panel.goto(await worker.evaluate(() => chrome.runtime.getURL(chrome.runtime.getManifest().side_panel.default_path)));
+    const card = panel.locator('#sfu-course-hover-card');
     const colors = () => card.evaluate(node => {
       const style = getComputedStyle(node);
       return [node.dataset.theme, style.color, style.backgroundColor, style.backgroundImage];
@@ -195,15 +200,15 @@ test('Installed SFU dark mode handles the login flow, PeopleSoft frames and resp
     assert.equal(light[0], 'light');
     await setTheme({ theme: 'auto', sfuDarkModeEnabled: true });
     await waitForTheme(page, 'on', 'myschedule');
-    await page.waitForFunction(() => document.querySelector('#sfu-course-hover-card').dataset.themeSetting === 'auto');
+    await panel.waitForFunction(() => document.querySelector('#sfu-course-hover-card').dataset.themeSetting === 'auto');
     assert.deepEqual(await colors(), light);
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await page.locator('#sfu-course-hover-card[data-theme="dark"]').waitFor({state: 'attached'});
-    assert.equal((await colors())[1], 'rgb(244, 247, 251)');
+    await panel.emulateMedia({ colorScheme: 'dark' });
+    await panel.locator('#sfu-course-hover-card[data-theme="dark"]').waitFor({state: 'attached'});
+    assert.equal((await colors())[1], 'rgb(241, 245, 251)');
     await setTheme({ theme: 'light', sfuDarkModeEnabled: true });
-    await page.locator('#sfu-course-hover-card[data-theme-setting="light"]').waitFor({state: 'attached'});
+    await panel.locator('#sfu-course-hover-card[data-theme-setting="light"]').waitFor({state: 'attached'});
     assert.deepEqual(await colors(), light);
-    await page.emulateMedia({ colorScheme: 'light' });
+    await panel.close();
   });
 
   await t.test('Canvas and both CourseDiggers hosts follow the SFU theme switch', async () => {

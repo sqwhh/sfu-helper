@@ -1,0 +1,83 @@
+/* Shared palette for extension documents. */
+:root {
+  color-scheme: light;
+  --ui-canvas: #f4f6f9;
+  --ui-surface: #fff;
+  --ui-tint: #f7f9fc;
+  --ui-control: #edf1f6;
+  --ui-text: #172033;
+  --ui-muted: #526178;
+  --ui-line: #d9e0e9;
+  --ui-divider: #e6ebf1;
+  --ui-accent: #b51e2d;
+  --ui-on-accent: #fff;
+  --ui-shadow: 0 2px 5px #142b4907;
+  --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ui-canvas: #10141c;
+  --ui-surface: #1b212d;
+  --ui-tint: #202836;
+  --ui-control: #293243;
+  --ui-text: #f1f5fb;
+  --ui-muted: #b3bfd1;
+  --ui-line: #394356;
+  --ui-divider: #303a4c;
+  --ui-accent: #ff8790;
+  --ui-on-accent: #321016;
+  --ui-shadow: 0 2px 5px #0002;
+}
+:root, html[data-theme], body[data-app-page] #app {
+  --bg: var(--ui-canvas);
+  --panel: var(--ui-surface);
+  --panel-bg: var(--ui-surface);
+  --panel-strong: var(--ui-surface);
+  --panel-soft: var(--ui-tint);
+  --control: var(--ui-control);
+  --control-bg: var(--ui-control);
+  --text: var(--ui-text);
+  --muted: var(--ui-muted);
+  --soft: var(--ui-muted);
+  --border: var(--ui-line);
+  --line: var(--ui-divider);
+  --accent: var(--ui-accent);
+  --accent-soft: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-surface));
+  --shadow: var(--ui-shadow);
+  --small-shadow: none;
+}
+html body[data-app-page], html[data-theme] body[data-app-page] {
+  background: var(--ui-canvas);
+  color: var(--ui-text);
+  font-family: var(--ui-font);
+}
+body[data-app-page]::before { display: none; }
+body[data-app-page] :is(.settings-section, .panel, .semester-card, .sfuh-appbar, footer, .status-wrap) {
+  border-radius: 16px;
+  box-shadow: var(--ui-shadow);
+  backdrop-filter: none;
+}
+body[data-app-page] :is(.overview-card, .site-card, .setting-row, .tool-card, .advanced-panel, .gpa-metric) {
+  border-radius: 12px;
+  box-shadow: none;
+}
+body[data-app-page] :is(.segment button, .utility-button, .sfuh-primary-nav a, .sfuh-section-nav a) {
+  font-weight: 650;
+  font-size: 12px;
+}
+body[data-app-page] .utility-button { border-radius: 10px; }
+body[data-app-page] :is(.utility-button.primary-action, #add-next-term, #watchlist-form button, #open-course-history) {
+  background: var(--ui-accent);
+  color: var(--ui-on-accent);
+  border: 0;
+  border-radius: 10px;
+  font-weight: 650;
+  box-shadow: none;
+}
+body[data-app-page] :is(.utility-button.primary-action, #add-next-term, #watchlist-form button, #open-course-history):hover {
+  filter: brightness(.92);
+}
+body[data-app-page] :is(button, a, select, input):focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}

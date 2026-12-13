@@ -1962,3 +1962,17 @@ a:focus-visible {
 @media (max-width: 740px) {
   .panel.watchlist { grid-template-columns: minmax(0, 1fr); }
 }
+
+.control-grid .start-panel { flex-direction: column; align-items: stretch; }
+.start-controls label { flex: 1; min-width: 0; color: var(--muted); font-weight: 650; }
+.start-controls select { width: 100%; min-width: 0; border-radius: 10px; }
+.control-copy h2 { font-size: 16px; font-weight: 720; text-transform: none; letter-spacing: -.025em; color: var(--text); }
+.panel .control-copy p, .panel .gpa-note { font-size: 13px; font-weight: 400; }
+#gpa-summary-card { background: var(--panel); }
+.gpa-main { border: 0; padding: 4px; }
+.gpa-main .eyebrow { font-size: 10px; color: var(--accent); }
+.gpa-main .gpa-value { font-size: 38px; font-weight: 750; }
+.gpa-metric { background: var(--panel-soft); padding: 12px; }
+.gpa-metric span { font-size: 25px; font-weight: 700; }
+.gpa-metric small { font-size: 12px; font-weight: 550; }
+#app footer { position: static; }

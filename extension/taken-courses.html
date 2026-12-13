@@ -10,12 +10,13 @@
 <link href="share-snapshot.css" rel="stylesheet"/>
 <link href="ui/skeleton.css" rel="stylesheet"/>
 <script src="ui/skeleton.js"></script>
+<link href="ui/theme.css" rel="stylesheet"/>
 </head>
 <body data-app-page="courses"><a class="skip-link" href="#planner-tools">Skip to course planner</a>
 <main id="app">
 <header class="sfuh-appbar">
 <a class="sfuh-brand" href="taken-courses.html" aria-label="SFU Helper course planner">
-<span aria-hidden="true" class="sfuh-brand-mark">SFU</span>
+<img alt="" class="sfuh-brand-mark" src="icons/icon48.png" width="36" height="36">
 <span class="sfuh-brand-copy"><small>SFU Helper</small><strong>Course planner</strong></span>
 </a>
 <nav aria-label="Main navigation" class="sfuh-primary-nav">
@@ -50,7 +51,7 @@
 <section aria-labelledby="import-title" class="panel control-card import-panel">
 <div class="control-copy">
 <h2 id="import-title">Import course history</h2>
-<p>Open My Course History directly. SFU Helper continues there automatically after sign-in.</p>
+<p>Sign in to goSFU to import your courses and grades.</p>
 </div>
 <div class="tool-actions">
 <button id="open-course-history" type="button">Open course history</button>
@@ -73,7 +74,7 @@
 <p class="eyebrow">GPA calculator</p>
 <h2 id="gpa-summary-title">Cumulative GPA</h2>
 <div class="gpa-value" id="gpa-value"><span class="sfu-skeleton-value sfu-skeleton-deferred" role="status" aria-label="Loading"><i class="sfu-rmp-skeleton-shape"></i></span></div>
-<p class="gpa-note">Final letter grades count; the higher repeat grade is used (latest on ties). Transfers and unfinished rows do not count.</p>
+<p class="gpa-note">Only final letter grades count. For repeats, the highest grade counts, with ties going to the latest attempt.</p>
 </div>
 <div aria-label="GPA calculation details" class="gpa-metrics">
 <div class="gpa-metric">

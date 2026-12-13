@@ -17,7 +17,7 @@ SFU Helper is an unofficial Chrome extension for Simon Fraser University student
 ## Get started
 
 1. Install the extension and refresh any SFU tabs you already have open. Pin **SFU Helper** from Chrome's Extensions menu for quick access.
-2. Open CourSys and select the **R** beside a course to open its course card. In **Seat capacity by semester**, choose the campuses you want to compare. Select a semester to see its section limits.
+2. Open CourSys and select the **R** beside a course to open its course card in Chrome's side panel. Select another **R** to switch courses without closing the panel. In **Seat capacity by semester**, choose the campuses you want to compare. Select a semester to see its section limits.
 3. Open **Course Planner** from the toolbar menu. Sign in to goSFU to import your history, or add courses and grades manually. Open an SFU Academic Calendar program page to view your progress.
 4. Open **Settings → Pages** to choose where the extension runs. Use **Export settings** and **Export courses** to back up your preferences and academic data.
 

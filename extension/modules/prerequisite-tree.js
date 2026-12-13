@@ -77,26 +77,23 @@
     }
   }
   function mount(section, root, loadSettings, readPrerequisites) {
-    const panel = element('details', 'sfu-tree');
+    const panel = element('section', 'sfu-tree');
     readers.set(panel, readPrerequisites);
-    const summary = element('summary', '', 'Course Prerequisite Tree');
+    const heading = element('h3', 'tree-heading', 'Course Prerequisite Tree');
     const body = element('div', 'tree-body');
-    panel.append(summary, body);
+    panel.append(heading, body);
     section.append(panel);
     const history = [];
-    panel.addEventListener('toggle', () => {
-      if (!panel.open) return;
-      if (!nextCourses) {
-        nextCourses = new Map();
-        for (const [code, entry] of Object.entries(courses)) {
-          for (const prereq of entry.requires) {
-            if (!nextCourses.has(prereq)) nextCourses.set(prereq, []);
-            nextCourses.get(prereq).push(code);
-          }
+    if (!nextCourses) {
+      nextCourses = new Map();
+      for (const [code, entry] of Object.entries(courses)) {
+        for (const prereq of entry.requires) {
+          if (!nextCourses.has(prereq)) nextCourses.set(prereq, []);
+          nextCourses.get(prereq).push(code);
         }
       }
-      show(root);
-    }, { once: true });
+    }
+    show(root);
 
     function show(code, focus = false) {
       const entry = courses[code];

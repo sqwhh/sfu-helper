@@ -8,6 +8,8 @@ function storage(seed={}){
  return {data,local,onChanged:{addListener:fn=>listeners.push(fn)}};
 }
 async function storageMessage(message, local) {
+ // DOM fixtures have no Chrome side panel. Exercise the inline fallback here.
+ if (message.type === 'SFU_OPEN_COURSE_PANEL') return {ok:false,error:'Side panel unavailable'};
  const settings = 'course-rmp-helper-v2:settings';
  if (message.type === 'SFU_STORAGE_GET') return {ok:true,data:await local.get(message.keys),revision:0};
  if (message.type === 'SFU_STORAGE_SET') {

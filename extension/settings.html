@@ -9,12 +9,13 @@
 <link href="ui/app-shell.css" rel="stylesheet"/>
 <link href="ui/skeleton.css" rel="stylesheet"/>
 <script src="ui/skeleton.js"></script>
+<link href="ui/theme.css" rel="stylesheet"/>
 </head>
 <body data-app-page="settings"><a class="skip-link" href="#settings-overview">Skip to settings</a>
 <main id="app">
 <header class="sfuh-appbar">
 <a class="sfuh-brand" href="taken-courses.html" aria-label="SFU Helper course planner">
-<span aria-hidden="true" class="sfuh-brand-mark">SFU</span>
+<img alt="" class="sfuh-brand-mark" src="icons/icon48.png" width="36" height="36">
 <span class="sfuh-brand-copy"><small>SFU Helper</small><strong>Settings</strong></span>
 </a>
 <nav aria-label="Main navigation" class="sfuh-primary-nav">
@@ -40,7 +41,7 @@
 <div>
 <span class="eyebrow">Overview</span>
 <h2>Current setup</h2>
-<p>Start here for the most common actions and a quick health check.</p>
+
 </div>
 </div>
 <div class="overview-grid">
@@ -58,9 +59,9 @@
 </article>
 <article class="overview-card course-manager-card" data-search-text="course planner taken courses saved courses credits hide planned imported manager" data-setting-item="">
 <div>
-<span class="badge recommended">Core feature</span>
+
 <h3>Course Planner</h3>
-<p>Manage taken and planned courses used by CourSys hiding and course history tools.</p>
+<p>Review completed courses and plan future semesters.</p>
 <div class="course-manager-meta">
 <span id="taken-course-count">0 saved</span>
 <span id="taken-course-credit-summary">Credits tracked when available</span>
@@ -83,7 +84,7 @@
 <div>
 <span class="eyebrow">Supported Pages</span>
 <h2>Where SFU Helper works</h2>
-<p>If a supported page is Off, helper course features are disabled there. SFU dark mode has its own switch and now works across sfu.ca subdomains.</p>
+<p>Choose where to show course tools. Website dark mode has its own switch.</p>
 </div>
 <div aria-label="Quick site controls" class="section-actions">
 <button class="utility-button tiny" id="enable-all-sites" title="Enable SFU Helper on every supported page." type="button">All On</button>
@@ -179,12 +180,12 @@
 </div>
 </article>
 </div>
-<article class="setting-row course-r-card" data-search-text="course r button hover best worst professors top 5 ranking source current instructor name glow" data-setting-item="">
+<article class="setting-row course-r-card" data-search-text="course r button hover best worst professors top bottom ranking source current instructor name glow ai summary beta reviews" data-setting-item="">
 <div class="course-r-intro">
 <div aria-hidden="true" class="course-r-badge">R</div>
 <div>
 <label>Course R button</label>
-<p>Open a course to see up to the top 5 professors and the weakest available matches.</p>
+<p>Show the top and bottom 3 professors by default. Choose 1, 3 or 5 in the course card.</p>
 </div>
 </div>
 <div class="course-r-toggle">
@@ -222,6 +223,16 @@
 <p>Show only scored professors in the Top and Bottom lists when enabled.</p>
 </div>
 <div aria-label="Hide unrated professors" aria-describedby="course-rank-hide-unrated-description" class="segment two" data-control="courseRankHideUnrated" role="group">
+<button data-value="on" type="button">On</button>
+<button data-value="off" type="button">Off</button>
+</div>
+</div>
+<div class="sub-setting" data-setting-item="" data-search-text="ai summary beta instructor reviews">
+<div id="course-ai-summary-description">
+<span class="micro-label">AI Summary</span> <span class="badge">Beta</span>
+<p>Show a written summary of student reviews for the current instructor. Charts stay visible either way.</p>
+</div>
+<div aria-label="AI Summary" aria-describedby="course-ai-summary-description" class="segment two" data-control="courseAiSummaryEnabled" role="group">
 <button data-value="on" type="button">On</button>
 <button data-value="off" type="button">Off</button>
 </div>
@@ -287,7 +298,7 @@
 <article class="setting-row" data-search-text="theme extension auto light dark popup manager widgets" data-setting-item="">
 <div>
 <label>Extension theme</label>
-<p>Controls popup, settings, Course Planner, and helper widgets.</p>
+<p>Applies to the popup, course panel, planner, settings and widgets.</p>
 </div>
 <div aria-label="Extension theme" class="segment theme" data-control="theme" role="group" title="Choose the theme for all SFU Helper windows and widgets.">
 <button data-value="auto" type="button">Auto</button>

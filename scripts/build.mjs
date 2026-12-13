@@ -24,7 +24,7 @@ if (releaseTag && releaseTag !== `v${manifest.version}`) {
   throw new Error(`Release tag ${releaseTag} does not match manifest version ${manifest.version}`);
 }
 const refs = [
-  manifest.background.service_worker, manifest.action.default_popup, manifest.options_ui.page,
+  manifest.background.service_worker, manifest.action.default_popup, manifest.side_panel.default_path, manifest.options_ui.page,
   ...Object.values(manifest.icons), ...Object.values(manifest.action.default_icon),
   ...manifest.content_scripts.flatMap(({ js, css }) => [...(js || []), ...(css || [])]),
   ...manifest.web_accessible_resources.flatMap(({ resources }) => resources)

@@ -19,6 +19,7 @@ const DEFAULT_SETTINGS = {
   courseHoverEnabled: true,
   courseRankScope: "overall",
   courseRankHideUnrated: false,
+  courseAiSummaryEnabled: false,
   courseProfessorHighlightEnabled: true,
   courseProfessorHighlightLimit: 1,
   courseWarningEnabled: true,
@@ -51,6 +52,7 @@ const BOOLEAN_CONTROLS = new Set([
   "courSysScoreSortEnabled",
   "courseHoverEnabled",
   "courseRankHideUnrated",
+  "courseAiSummaryEnabled",
   "courseProfessorHighlightEnabled",
   "courseWarningEnabled",
   "courSysSubjectSearchEnabled",
@@ -206,6 +208,7 @@ function normalizeSettings(value = {}) {
   merged.scorePillsEnabled = normalizeBoolean(merged.scorePillsEnabled, DEFAULT_SETTINGS.scorePillsEnabled);
   merged.courSysScoreSortEnabled = normalizeBoolean(merged.courSysScoreSortEnabled, DEFAULT_SETTINGS.courSysScoreSortEnabled);
   merged.courseHoverEnabled = normalizeBoolean(merged.courseHoverEnabled, DEFAULT_SETTINGS.courseHoverEnabled);
+  merged.courseAiSummaryEnabled = normalizeBoolean(merged.courseAiSummaryEnabled, false);
   merged.courseRankHideUnrated = normalizeBoolean(merged.courseRankHideUnrated, DEFAULT_SETTINGS.courseRankHideUnrated);
   merged.courseProfessorHighlightEnabled = normalizeBoolean(merged.courseProfessorHighlightEnabled, DEFAULT_SETTINGS.courseProfessorHighlightEnabled);
   merged.courseProfessorHighlightLimit = 1;
@@ -1073,7 +1076,10 @@ function setupListeners() {
   if (window.matchMedia) {
     mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
     const update = () => {
-      if (settings.theme === "auto") applyTheme();
+      if (settings.theme === "auto") {
+        applyTheme();
+        renderOverviewSummary();
+      }
     };
 
     if (typeof mediaQuery.addEventListener === "function") mediaQuery.addEventListener("change", update);

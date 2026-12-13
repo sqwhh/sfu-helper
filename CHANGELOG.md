@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.18.34
+
+- Click **R** to open a course in Chrome’s side panel. Select another course to update the panel while keeping the toolbar popup compact.
+- Choose a Card layout preset, reorder sections, and control instructor charts and reviews independently.
+- Filter reviews by subject or course, group them by semester or course, and jump from a chart to matching reviews.
+- Explore the expanded prerequisite tree and check course eligibility. Save courses to the watchlist and see CourSys waitlist counts.
+- Improve narrow layouts and dark mode across the popup, settings and planner. Keep selected chart points visible and prevent clipped text in copied PNGs.
+
 ## 3.18.33
 
 - Show offline AI summaries of RateMyProfessors reviews in the current instructor card, with course and instructor views, review counts, mixed opinions and teaching characteristics.

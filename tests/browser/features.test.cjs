@@ -258,8 +258,8 @@ test('Course R shows tags for assigned instructors inside and outside the histor
     const first = !message.variables.after0;
     const reviews = first ? [
      ['2025-09-01 00:00:00 +0000 UTC', 'CMPT379', 5, 'Great <examples>'],
-     ['2025-09-25', 'CMPT120', 3, 'Fast lectures&#10084;&#65039;yet clear &amp; helpful&amp;#10084;&amp;#65039;']
-    ] : [['2025-04-30', 'CMPT 379', 3], [null, 'CMPT120', 1]];
+     ['2025-09-25', 'MACM101', 3, 'Fast lectures&#10084;&#65039;yet clear &amp; helpful&amp;#10084;&amp;#65039;']
+    ] : [['2025-04-30', 'CMPT 379', 3], [null, 'MACM101', 1]];
     const edges = reviews.map(([date, course, helpfulRating, comment]) => ({node:{date, class:course, helpfulRating, comment}}));
     const pageInfo = {hasNextPage:first, endCursor:first ? 'more' : null};
     return Promise.resolve({status:200, responseText:JSON.stringify({data:{teacher0:{ratings:{edges, pageInfo}}}})});
@@ -298,17 +298,35 @@ test('Course R shows tags for assigned instructors inside and outside the histor
  assert.equal(await current.first().locator('.sfu-rmp-top-tag').textContent(), 'Clear grading');
  const instructorCard = current.first();
  assert.equal(await instructorCard.getAttribute('href'), instructor.profileUrl);
- assert.equal(await instructorCard.getByText('Overall RMP', {exact: true}).count(), 1);
+ const scoreGroup = instructorCard.locator('.sfu-current-instructor-score');
+ assert.equal(await scoreGroup.getByText('Overall RMP', {exact: true}).count(), 1);
+ const scoreFits = () => scoreGroup.evaluate(group => {
+  const title = group.parentElement;
+  const badge = group.firstElementChild.getBoundingClientRect();
+  const score = group.lastElementChild.getBoundingClientRect();
+  return title.scrollWidth <= title.clientWidth && badge.right < score.left &&
+   Math.abs(badge.top + badge.height / 2 - score.top - score.height / 2) < 1 &&
+   Math.abs(title.getBoundingClientRect().right - score.right) < 1;
+ });
+ assert.ok(await scoreFits());
  const metrics = instructorCard.locator('.sfu-current-instructor-metric');
  assert.deepEqual(await metrics.evaluateAll(items => items.map(item =>
   [...item.children].map(child => child.textContent))), [
   ['Rating', '4.8/5'], ['Difficulty', '2.0/5'], ['Reviews', '20'], ['Times taught', '5'],
  ]);
  await page.setViewportSize({width: 320, height: 900});
+ assert.ok(await scoreFits());
  assert.equal(await metrics.first().evaluate(node =>
   getComputedStyle(node.parentElement).gridTemplateColumns.split(' ').length), 2);
  const panel = page.locator('.sfu-review-insights');
  await panel.waitFor({timeout: 3000});
+ const summary = panel.locator('.sfu-review-summary');
+ const showSummary = enabled => page.evaluate(({key,enabled}) =>
+  chrome.storage.local.set({[key]: {courseAiSummaryEnabled:enabled}}), {key:K+'settings',enabled});
+ assert.doesNotMatch(await panel.innerText(), /AI Summary|Course feedback|reviews analyzed/);
+ assert.equal(await panel.locator('.sfu-review-trends').isVisible(), true);
+ await showSummary(true);
+ await summary.waitFor({timeout:3000});
  assert.match(await panel.innerText(), /Course feedback/);
  assert.match(await panel.innerText(), /Limited Evidence/);
  assert.equal(await panel.locator('.sfu-review-chart').count(), 0);
@@ -364,31 +382,124 @@ test('Course R shows tags for assigned instructors inside and outside the histor
  assert.ok(bars.every(bar => bar.bottom === bars[0].bottom));
  assert.ok(bars[4].height > bars[3].height && bars[3].height > bars[0].height);
  const history = page.locator('.sfu-professor-history').first();
- await history.locator('summary').click({timeout:3000});
+ assert.equal(await history.locator('summary').count(),0);
+ const feedback = page.locator('.sfu-instructor-feedback').first();
+ const reviews = feedback.getByRole('region',{name:'Reviews',exact:true});
+ await reviews.waitFor({timeout:3000});
  const trend = history.getByRole('group',{name:'Professor ratings by semester'});
  await trend.waitFor({timeout:5000});
  const selected = history.locator('.sfu-teaching-score-detail');
  assert.match(await selected.innerText(), /4.0\/5 · 2 reviews · \+1.0 vs Spring 2025/);
- const comments = selected.getByRole('listitem');
+ assert.equal(await selected.getByRole('listitem').count(), 0);
+ const comments = reviews.getByRole('list',{name:'Fall 2025 reviews'}).getByRole('listitem');
+ assert.equal(await reviews.getByRole('listitem').count(), 3);
  assert.deepEqual(await comments.locator('p').allTextContents(), ['Fast lectures ❤️ yet clear & helpful ❤️', 'Great <examples>']);
- assert.deepEqual(await comments.first().locator('.sfu-review-meta > *').allTextContents(), ['CMPT 120','3/5','Sep 25, 2025']);
+ assert.deepEqual(await comments.first().locator('.sfu-review-meta > *').allTextContents(), ['MACM 101','3/5','Sep 25, 2025']);
  assert.equal(await comments.first().locator('time').getAttribute('datetime'), '2025-09-25');
  assert.equal(await comments.locator('p *').count(), 0);
- assert.match(await history.innerText(), /Partial history/);
+ assert.match(await feedback.innerText(), /Partial history/);
+ const reviewScroll = reviews.locator('.sfu-reviews-scroll');
+ await reviewScroll.evaluate(node => { node.style.maxHeight = '120px'; });
+ assert.equal(await reviewScroll.evaluate(node => node.scrollTop), 0);
  await trend.getByRole('button',{name:/Spring 2025/}).click();
  assert.match(await selected.innerText(), /3.0\/5 · 1 review/);
- assert.deepEqual(await comments.locator('p').allTextContents(), ['No written comment.']);
- await history.getByRole('button',{name:'CMPT 379'}).click();
+ assert.deepEqual(await reviews.locator('[data-selected] p').allTextContents(), ['No written comment.']);
+ assert.equal(await comments.count(), 2);
+ assert.ok(await reviewScroll.evaluate(node => {
+  const bounds = node.getBoundingClientRect();
+  const target = node.querySelector('[data-selected] p').getBoundingClientRect();
+  return node.scrollTop > 0 && target.top >= bounds.top && target.bottom <= bounds.bottom + 1;
+ }));
+ const courseFilter = feedback.getByRole('combobox',{name:'Filter reviews by subject or course'});
+ assert.deepEqual(await courseFilter.locator('option').allTextContents(), ['All courses','CMPT','MACM','CMPT 379','MACM 101']);
+ await courseFilter.selectOption('MACM');
+ assert.deepEqual(await reviews.locator('li p').allTextContents(), ['Fast lectures ❤️ yet clear & helpful ❤️']);
+ assert.equal(await trend.getByRole('button').count(), 1);
+ await courseFilter.selectOption('MACM101');
+ assert.equal(await reviews.getByRole('listitem').count(), 1);
+ await feedback.getByRole('button',{name:'CMPT 379'}).click();
+ assert.equal(await courseFilter.inputValue(), 'CMPT379');
  assert.deepEqual(await comments.locator('p').allTextContents(), ['Great <examples>']);
  assert.match(await selected.innerText(), /5.0\/5 · 1 review · \+2.0 vs Spring 2025/);
- assert.doesNotMatch(await history.innerText(), /Partial history/);
+ assert.doesNotMatch(await feedback.innerText(), /Partial history/);
+ await chart.getByRole('button',{name:'Show reviews rated 3 out of 5'}).click();
+ assert.equal(await reviews.getByRole('listitem').count(), 1);
+ assert.equal(await courseFilter.inputValue(), 'CMPT379');
+ await courseFilter.selectOption('');
+ assert.equal(await reviews.getByRole('listitem').count(), 3);
+ await trend.getByRole('button',{name:/Fall 2025/}).click();
+ assert.equal(await reviews.getByRole('listitem').count(), 3);
+ assert.equal(await reviews.locator('[data-selected] li').count(), 2);
+ const sortReviews = reviews.getByRole('combobox', {name:'Sort reviews'});
+ await sortReviews.selectOption('course');
+ await courseFilter.selectOption('CMPT');
+ assert.equal(await reviews.getByRole('listitem').count(), 2);
+ await courseFilter.selectOption('');
+ assert.deepEqual(await reviews.locator('[data-review-course] > strong').allTextContents(), ['CMPT 379','MACM 101']);
+ assert.deepEqual(await reviews.locator('[data-review-course="CMPT379"] time').allTextContents(), ['Sep 1, 2025','Apr 30, 2025']);
+ await trend.getByRole('button',{name:/Spring 2025/}).click();
+ assert.deepEqual(await reviews.locator('li p').allTextContents(), ['No written comment.']);
+ await reviews.getByRole('button',{name:'Clear filter'}).click();
+ assert.equal(await reviews.getByRole('listitem').count(), 3);
+ await chart.getByRole('button',{name:'Show reviews rated 3 out of 5'}).click();
+ assert.equal(await reviews.getByRole('listitem').count(), 2);
+ await sortReviews.selectOption('semester');
+ assert.equal(await reviews.getByRole('listitem').count(), 2);
+ await reviews.getByRole('button',{name:'Clear filter'}).click();
  await page.setViewportSize({width:320,height:900});
  assert.ok(await history.evaluate(node => node.scrollWidth <= node.clientWidth));
+ assert.ok(await feedback.evaluate(node => node.scrollWidth <= node.clientWidth));
  await page.setViewportSize({width:1366,height:900});
+ await showSummary(false);
+ await summary.waitFor({state:'hidden',timeout:3000});
+ assert.equal(await panel.isVisible(), true);
+ const customize = page.getByRole('button', {name:'Customize course card'});
+ await customize.click();
+ const options = page.getByRole('group', {name:'Instructor details'});
+ const switches = page.locator('[data-layout-section="current"] input');
+ const checkAlignment = async () => {
+  const boxes = await switches.evaluateAll(inputs => inputs.map(input => {
+   const {x,width,height} = input.getBoundingClientRect();
+   return [x,width,height];
+  }));
+  assert.deepEqual(boxes, Array(4).fill([boxes[0][0],30,18]));
+ };
+ await checkAlignment();
+ const reviewsToggle = options.getByRole('checkbox',{name:'Reviews',exact:true});
+ await reviewsToggle.uncheck();
+ assert.equal(await reviews.isVisible(), false);
+ assert.equal(await history.isVisible(), true);
+ assert.equal(await chart.getByRole('button').count(), 0);
+ assert.ok(await trend.getByRole('button',{name:/Spring 2025/}).evaluate(button => {
+  const card = button.closest('#sfu-course-hover-card');
+  const before = card.scrollTop;
+  button.click();
+  return card.scrollTop === before;
+ }));
+ assert.equal(await reviews.isVisible(), false);
+ await reviewsToggle.check();
+ for (const [name,part] of [['Rating breakdown',breakdown],['Professor History',history]]) {
+  await options.getByRole('checkbox',{name}).uncheck();
+  assert.equal(await part.isVisible(), false);
+  assert.equal(await instructorCard.isVisible(), true);
+ }
+ await checkAlignment();
+ assert.equal(await reviews.isVisible(), true);
+ await feedback.getByRole('button',{name:'CMPT 379'}).click();
+ assert.equal(await reviews.getByRole('listitem').count(), 2);
+ await page.getByRole('region',{name:'Customize course card'}).getByRole('button',{name:'Save',exact:true}).click();
  await page.evaluate(() => releaseProfile());
  await current.nth(1).locator('.sfu-rmp-top-tag').waitFor({timeout: 5000});
  assert.equal(await loading.count(), 0);
  assert.deepEqual(await current.locator('.sfu-rmp-top-tag').allTextContents(), ['Clear grading', 'Helpful feedback']);
+ assert.equal(await page.locator('.sfu-current-instructor-panel :is(.sfu-instructor-ratings,.sfu-professor-history):visible').count(), 0);
+ await customize.click();
+ assert.equal(await options.getByRole('checkbox',{checked:false}).count(), 2);
+ assert.equal(await options.getByRole('checkbox',{name:'AI Summary'}).count(), 0);
+ assert.equal(await panel.first().isVisible(), true);
+ assert.equal(await history.isVisible(), false);
+ await customize.click();
+ assert.equal(await summary.first().isVisible(), false);
  assert.equal(await current.locator('.sfu-course-hover-rank-badge').count(), 0);
  assert.equal(await page.getByText('Who might teach this section?', {exact: true}).count(), 0);
  assert.equal(await page.locator('.sfu-course-hover-sections .sfu-course-hover-prof-row').count(), 1);
@@ -447,6 +558,14 @@ test('Course R plots instructor scores and filters seat capacity by CourSys camp
  assert.equal(await campus('Burnaby').count(), 0);
  assert.equal(await seats.getByRole('button', {name: 'Spring 2019 · 80 seats', pressed: true}).count(), 1);
  await seats.getByRole('button', {name: 'Fall 2021 · 220 seats'}).press('Enter');
+ const selectedSeat = seats.locator('.sfu-teaching-score-term[aria-pressed="true"]');
+ assert.ok(await selectedSeat.evaluate(button => {
+  const context = document.createElement('canvas').getContext('2d');
+  context.fillStyle = getComputedStyle(button).backgroundColor;
+  context.fillRect(0, 0, 1, 1);
+  const alpha = context.getImageData(0, 0, 1, 1).data[3];
+  return alpha > 0 && alpha < 100 && getComputedStyle(button.querySelector('.sfu-teaching-score-dot')).boxShadow !== 'none';
+ }), 'Selected term keeps the chart line visible and marks the selected point');
  const capacityDetail = capacity.locator('.sfu-teaching-score-detail');
  assert.match(await capacityDetail.innerText(), /220 seats · 2 sections/);
  const sectionCards = capacityDetail.getByRole('listitem');
@@ -551,6 +670,16 @@ test('Course R plots instructor scores and filters seat capacity by CourSys camp
  assert.equal(await panels.locator('.sfu-section-copy').count(), await panels.count());
  await page.evaluate(() => {
   const fillText = CanvasRenderingContext2D.prototype.fillText;
+  const serialize = XMLSerializer.prototype.serializeToString;
+  XMLSerializer.prototype.serializeToString = function (node) {
+   const scroll = node.querySelector('.sfu-teaching-score-scroll');
+   if (scroll) window.exportedChart = [
+    scroll.style.overflow,
+    node.querySelector('.sfu-teaching-score-view').style.flexWrap,
+    node.querySelector('.sfu-course-capacity-row .sfu-course-hover-prof-name')?.style.flexBasis
+   ];
+   return serialize.call(this, node);
+  };
   window.imageLabels = [];
   CanvasRenderingContext2D.prototype.fillText = function (...args) {
    window.imageLabels.push(args[0]);
@@ -573,6 +702,10 @@ test('Course R plots instructor scores and filters seat capacity by CourSys camp
   }}});
  });
  await chart.getByRole('button', {name: 'Fall 2021 · 92/100, 60/100'}).click();
+ await page.getByRole('button', {name: 'Copy Seat capacity by semester as image'}).click();
+ await page.waitForFunction(() => window.copiedImage, null, {timeout: 5000});
+ assert.deepEqual(await page.evaluate(() => window.exportedChart), ['clip', 'nowrap', 'auto']);
+ await page.evaluate(() => { window.copiedImage = null; });
  await page.getByRole('button', {name: 'Copy Instructor scores by semester as image'}).click();
  await page.waitForFunction(() => window.copiedImage, null, {timeout: 5000});
  assert.ok(await page.evaluate(() => window.imageLabels.includes('CMPT 379  ·  D100  ·  Spring 2019')));
@@ -659,7 +792,7 @@ test('Course R places chances by the rankings, expands a single list, and links 
  const rankingSkeleton = card.locator('.sfu-rmp-ranking-skeleton[data-sfu-rmp-skeleton]');
  await rankingSkeleton.waitFor();
  assert.equal(await card.locator('.sfu-course-hover-term').textContent(), 'Spring 2027');
- assert.equal(await rankingSkeleton.locator('.sfu-course-hover-prof-row').count(), 10);
+ assert.equal(await rankingSkeleton.locator('.sfu-course-hover-prof-row').count(), 6);
  assert.equal(await rankingSkeleton.locator('.sfu-course-hover-sections > div').count(), 2);
  assert.equal(await rankingSkeleton.locator('[data-loading-section]:visible').count(), 8);
  assert.equal(await rankingSkeleton.locator('.t-think-text').textContent(), 'Loading professor rankings…');
@@ -699,7 +832,7 @@ test('Course R places chances by the rankings, expands a single list, and links 
  await page.evaluate(() => releaseRanking());
  const sections = card.locator('.sfu-course-hover-sections');
  const top = sections.locator('.sfu-course-hover-section').filter({hasText: 'Good-prof chance'});
- const bottom = sections.locator('.sfu-course-hover-section').filter({has: page.getByText('Bottom 5', {exact: true})});
+ const bottom = sections.locator('.sfu-course-hover-section').filter({has: page.locator('.sfu-course-hover-section-title.worst')});
  const group = card.getByRole('group', {name: 'Rank professors by'});
  await bottom.waitFor();
  await page.waitForFunction(() => revealedSections.includes('rankings'),null,{timeout:3000});
@@ -722,8 +855,8 @@ test('Course R places chances by the rankings, expands a single list, and links 
  assert.equal(await rankScope.getByRole('group', {name: 'Rank professors by'}).count(), 1);
  assert.equal(await rankScope.evaluate(element => element.nextElementSibling.dataset.courseCardSection), 'rankings');
  assert.equal(await card.locator('.sfu-course-card-body > :visible').first().getAttribute('data-course-card-section'), 'prerequisites');
- assert.match(await top.innerText(), /Top 5\s+Good-prof chance\s+40%\s+4\/10 past offerings/i);
- assert.match(await bottom.innerText(), /Bottom 5\s+Bad-risk chance\s+40%\s+4\/10 past offerings/i);
+ assert.match(await top.innerText(), /Top 3\s+Good-prof chance\s+40%\s+4\/10 past offerings/i);
+ assert.match(await bottom.innerText(), /Bottom 3\s+Bad-risk chance\s+40%\s+4\/10 past offerings/i);
  assert.match(await bottom.locator('.sfu-course-hover-chance-item').getAttribute('title'), /60 or lower.*known score/);
  assert.equal(await bottom.locator('.sfu-course-hover-score').first().textContent(), '?');
 
@@ -768,17 +901,17 @@ test('Course R places chances by the rankings, expands a single list, and links 
    rows[4].getBoundingClientRect().bottom <= Math.min(card.bottom, panel.bottom, bounds.bottom) + 1 &&
    rows[5].getBoundingClientRect().top >= bounds.bottom && element.scrollHeight > element.clientHeight;
  });
- await history.locator('summary').click();
+ await card.locator('.sfu-course-history-total').click();
  await page.waitForFunction(() => document.querySelector('.sfu-course-full-history-list').style.maxHeight);
  assert.equal(await fiveVisible(history.locator('.sfu-course-full-history-list')), true);
- await history.locator('summary').click();
+ await card.locator('.sfu-course-history-total').click();
  const spring = card.locator('[data-sfu-course-season="spring"]');
  assert.equal(await card.locator('a.sfu-course-last-offered').getAttribute('href'), 'https://coursys.sfu.ca/browse/#!semester=1217&subject=CMPT&number=379');
  assert.match(await card.locator('a.sfu-course-next-offered').getAttribute('href'), /semester=1901&subject=CMPT&number=379/);
  await spring.click({timeout: 3000});
  assert.deepEqual(await history.locator('.sfu-course-full-history-row:visible a').allTextContents(), ['Spring 2090', 'Spring 2020']);
  await spring.click();
- assert.equal(await history.evaluate(node => node.open), false);
+ assert.equal(await history.isVisible(), false);
  await page.addStyleTag({content: 'ul li:first-child {margin-top:12px;padding-left:15px} ul li::before {content:"•"}'});
  const distribution = card.getByRole('list', {name: 'Grade distribution'});
  assert.deepEqual(await distribution.getByRole('listitem').allTextContents()
@@ -798,6 +931,27 @@ test('Course R places chances by the rankings, expands a single list, and links 
  await page.setViewportSize({width: 1366, height: 900});
  assert.equal(await card.getByText('Community-reported course difficulty, workload and outcomes.').count(), 0);
 
+ const pencil = card.getByRole('button', {name: 'Customize course card'});
+ const editor = card.getByRole('region', {name: 'Customize course card'});
+ await pencil.click();
+ const counts = editor.getByRole('group',{name:'Top & Bottom'});
+ await page.setViewportSize({width:320,height:900});
+ assert.ok(await counts.evaluate(group => group.scrollWidth <= group.clientWidth &&
+  [...group.querySelectorAll('button')].every(button => button.offsetWidth === 30 && button.offsetHeight === 24)));
+ await page.setViewportSize({width:1366,height:900});
+ for (const count of [1,3,5,3]) {
+  await counts.getByRole('button',{name:String(count)}).click();
+  assert.equal(await top.locator('.sfu-course-hover-prof-row:visible').count(), count);
+  assert.equal(await top.locator('.sfu-course-hover-section-title').textContent(), 'Top '+count);
+  assert.equal(await bottom.locator('.sfu-course-hover-prof-row:visible').count(), count);
+  assert.equal(await bottom.locator('.sfu-course-hover-section-title').textContent(), 'Bottom '+count);
+ }
+ await pencil.click();
+ assert.equal(await top.locator('.sfu-course-hover-prof-row:visible').count(), 3);
+ await pencil.click();
+ await counts.getByRole('button',{name:'5'}).click();
+ await editor.getByRole('button',{name:'Save',exact:true}).click();
+ await editor.waitFor({state:'detached'});
  await page.evaluate(key => chrome.storage.local.set({[key]: {courseRankHideUnrated: true}}), K + 'settings');
  await bottom.waitFor({state: 'detached'});
  const fullWidth = await sections.evaluate(element => element.firstElementChild.getBoundingClientRect().width === element.getBoundingClientRect().width);
@@ -822,8 +976,6 @@ test('Course R places chances by the rankings, expands a single list, and links 
  assert.ok(await page.evaluate(nodes => nodes.every(node => node.isConnected), [header, toolbar, gradeChart]));
  assert.equal(await group.getByRole('button', {name: 'This course'}).evaluate(node => node === document.activeElement), true);
 
- const pencil = card.getByRole('button', {name: 'Customize course card'});
- const editor = card.getByRole('region', {name: 'Customize course card'});
  const courseDiggers = card.locator('[data-course-card-section="coursediggers"]');
  const details = courseDiggers.locator('.sfu-course-insight-heading a');
  assert.equal(await details.innerText(), 'CourseDiggers ↗');
@@ -842,8 +994,22 @@ test('Course R places chances by the rankings, expands a single list, and links 
  assert.ok((await gapsBetween(visibleSections)).every(gap => gap === 10));
  await pencil.click();
  assert.deepEqual(await gapsBetween(editor.locator('ol > li')), Array(10).fill(4));
+ const presets = editor.getByRole('group', {name: 'Layout presets'});
+ const preset = name => presets.getByRole('button', {name});
+ assert.equal(await presets.getByRole('button').count(), 3);
+ assert.equal(await preset('Overview').getAttribute('aria-pressed'), 'true');
+ await preset('Instructors').click();
+ assert.deepEqual((await sectionOrder()).slice(0, 6), ['current','rankScope','rankings','teachingScores','teachers','coursediggers']);
+ assert.equal(await prerequisiteSection.isVisible(), false);
+ await preset('Planning').click();
+ assert.deepEqual((await sectionOrder()).slice(0, 6), ['planner','prerequisites','prerequisiteTree','offerings','capacity','current']);
+ assert.equal(await rankScope.isVisible(), false);
+ await preset('Overview').click();
+ assert.equal(await rankScope.isVisible(), true);
+ await counts.getByRole('button',{name:'3'}).click();
  const treeToggle = editor.getByRole('checkbox', {name: 'Course Prerequisite Tree'});
  await treeToggle.uncheck();
+ assert.equal(await presets.getByRole('button', {pressed:true}).count(), 0);
  await card.locator('.sfu-tree').waitFor({state:'hidden'});
  await treeToggle.check();
  await card.locator('.sfu-tree').waitFor();
@@ -900,12 +1066,29 @@ test('Course R places chances by the rankings, expands a single list, and links 
  assert.equal((await sectionOrder())[0], 'rankScope');
  await courseDiggers.waitFor({state: 'hidden'});
  assert.equal(await page.evaluate(key => __store[key].order[0], K + 'course-card-layout'), 'rankScope');
+ await pencil.click();
+ await preset('Planning').click();
+ await editor.getByRole('button', {name:'Save', exact:true}).click();
+ await editor.waitFor({state:'detached'});
+ await card.getByRole('button', {name:'Close course ranking'}).click();
+ await page.locator('.sfu-course-r-pill').click();
+ await pencil.click();
+ assert.equal(await preset('Planning').getAttribute('aria-pressed'), 'true');
+ await preset('Overview').click();
+ assert.equal(await counts.getByRole('button',{name:'3'}).getAttribute('aria-pressed'), 'true');
+ await preset('Planning').click();
+ assert.equal((await sectionOrder())[0], 'planner');
+ assert.equal(await rankScope.isVisible(), false);
  assert.deepEqual(errors, []);
  await page.close();
 });
 
-test('Settings saves and restores the Hide unrated professors switch', async () => {
+test('Settings saves the Hide unrated professors and AI Summary switches', async () => {
  const {page, errors} = await mockPage(browser, 'settings.html');
+ const ai = page.getByRole('group',{name:'AI Summary'});
+ await ai.getByRole('button',{name:'Off',pressed:true}).waitFor({timeout:3000});
+ await ai.getByRole('button',{name:'On'}).click();
+ await page.waitForFunction(key => __store[key]?.courseAiSummaryEnabled === true,K+'settings', {timeout:3000});
  const group = page.getByRole('group', {name: 'Hide unrated professors'});
  const on = group.getByRole('button', {name: 'On', exact: true});
  const off = group.getByRole('button', {name: 'Off', exact: true});
@@ -1316,7 +1499,8 @@ test('R menu prerequisite tree pages, filters and refocuses without changing the
   'data/prerequisite-tree.js','modules/prerequisite-tree.js','ui/snapshot-frame.js','content.js']);
  await page.locator('.sfu-course-r-pill').click();
  const tree = page.locator('.sfu-tree');
- await tree.locator('summary').click();
+ assert.equal(await tree.locator('summary').count(), 0);
+ await tree.getByRole('heading', {name:'Course Prerequisite Tree'}).click();
  await tree.locator('.tree-center').waitFor();
  assert.equal(await tree.locator('.tree-right .tree-node').count(),3);
  assert.equal(await tree.locator('.tree-left .tree-node').count(),3);

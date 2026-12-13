@@ -148,7 +148,9 @@
     if (record.status !== "available" || record.evidenceLevel === "limited") {
       heading.append(el("b", "sfu-review-warning", "Limited Evidence"));
     }
-    body.append(heading, el("div", "", validText(record.summary) || "Summary unavailable."), trends(record));
+    const summary = el("div", "sfu-review-summary");
+    summary.append(heading, el("div", "", validText(record.summary) || "Summary unavailable."));
+    body.append(summary, trends(record));
     for (const section of [mixedOpinions, characteristics]) {
       const details = section(record, onResize);
       if (details) body.append(details);

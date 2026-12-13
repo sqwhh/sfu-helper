@@ -8,6 +8,7 @@
 <link href="ui/popup.css" rel="stylesheet"/>
 <link href="ui/skeleton.css" rel="stylesheet"/>
 <script src="ui/skeleton.js"></script>
+<link href="ui/theme.css" rel="stylesheet"/>
 </head>
 <body><a class="skip-link" href="#app">Skip to controls</a>
 <main id="app">
@@ -16,7 +17,7 @@
 <img class="brand-mark" src="icons/icon48.png" width="36" height="36" alt="">
 <div>
 <h1>SFU Helper</h1>
-<p id="page-summary">Your SFU student toolkit</p>
+<p id="page-summary">Quick controls</p>
 </div>
 </div>
 <div aria-label="Master helper switch" class="master-control">
@@ -38,7 +39,7 @@
   <svg class="student-tool-icon" width="22" height="22" aria-hidden="true"><use href="ui/tool-icons.svg#settings"/></svg>
   <svg class="open-icon" width="14" height="14" aria-hidden="true"><use href="ui/tool-icons.svg#open"/></svg>
   <strong>Settings</strong>
-  <small>Ratings and pages</small>
+  <small>Pages & ratings</small>
 </button>
 </nav>
 <section aria-labelledby="current-page-title" class="panel current-page-card">
@@ -50,7 +51,7 @@
 <p id="current-page-detail">Open a supported SFU page to use page controls.</p>
 <button class="link-button" id="open-settings-sites" type="button">Manage pages</button>
 </div>
-<div aria-label="Toggle SFU Helper on the current supported page" class="segment site-toggle" data-control="" id="current-site-toggle" role="group">
+<div aria-label="Toggle SFU Helper on the current supported page" class="segment site-toggle" hidden data-control="" id="current-site-toggle" role="group">
 <button data-value="on" type="button">On</button>
 <button data-value="off" type="button">Off</button>
 </div>
@@ -58,25 +59,22 @@
 
 <section class="panel appearance" aria-labelledby="theme-title">
 <h2 id="theme-title">Extension theme</h2>
-<p id="theme-description">Controls popup, settings, Course Planner, and helper widgets.</p>
+<p id="theme-description">Applies to all SFU Helper menus.</p>
 <div class="segment theme-picker" data-control="theme" role="group" aria-labelledby="theme-title" aria-describedby="theme-description">
 <button data-value="auto" type="button">
-  <span class="theme-preview" aria-hidden="true"></span>
   <span class="theme-label">Auto</span>
 </button>
 <button data-value="light" type="button">
-  <span class="theme-preview" aria-hidden="true"></span>
   <span class="theme-label">Light</span>
 </button>
 <button data-value="dark" type="button">
-  <span class="theme-preview" aria-hidden="true"></span>
   <span class="theme-label">Dark</span>
 </button>
 </div>
 <div class="site-theme">
 <div>
 <h2 id="site-theme-title">SFU dark mode</h2>
-<p>Darkens SFU websites, Canvas, Crowdmark and CourseDiggers.</p>
+<p>SFU sites, Canvas, Crowdmark and CourseDiggers.</p>
 </div>
 <div aria-labelledby="site-theme-title" class="segment" data-control="sfuDarkModeEnabled" role="group">
 <button data-value="on" type="button">On</button>

@@ -14,6 +14,9 @@ importScripts(
   "crowdmark/crowdmark-course-background.js"
 );
 
+chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: false })
+  .catch(error => console.error("Could not enable the SFU Helper side panel", error));
+
 const ALLOWED_EXTENSION_PAGES = new Set(["taken-courses.html", "settings.html"]);
 const STORAGE_PREFIX = "course-rmp-helper-v2:";
 const LOG_KEY = STORAGE_PREFIX + "action-log-v3";
@@ -191,7 +194,7 @@ const revisionFor = store => store.revision ?? 0;
 const publicPreferenceFields = new Set([
   "cacheHours", "courSysScoreSortEnabled", "courSysScoreSortScope", "courSysSubjectSearchEnabled",
   "courseHoverEnabled", "courseProfessorHighlightEnabled", "courseProfessorHighlightLimit",
-  "courseRankHideUnrated", "courseRankScope", "courseWarningEnabled", "displayMode", "graphqlPageSize",
+  "courseAiSummaryEnabled", "courseRankHideUnrated", "courseRankScope", "courseWarningEnabled", "displayMode", "graphqlPageSize",
   "helperEnabled", "maxGraphqlPages", "ratingScope", "rmpCalendarEnabled", "rmpCourSysEnabled",
   "rmpGoSfuEnabled", "rmpMyScheduleEnabled", "rmpOutlinesEnabled", "scorePillsEnabled",
   "sfuDarkModeEnabled", "takenCoursesHideEnabled", "theme"
@@ -409,6 +412,7 @@ function senderContext(sender) {
   try {
     const url = new URL(sender.url);
     const own = chrome.runtime.getURL("");
+    if (sender.url === own + "course-panel.html") return { role: "feature", origin: url.origin };
     if (sender.url.startsWith(own) && ownPages.has(url.pathname.slice(1))
         && (!sender.origin || sender.origin === own.slice(0, -1))) return { role: "extension" };
     if (!Number.isInteger(sender.tab?.id) || !Number.isInteger(sender.frameId) || sender.frameId < 0) return null;
@@ -443,6 +447,17 @@ async function fetchPublic(operation, message) {
 }
 
 const routes = new Map([
+  ["SFU_OPEN_COURSE_PANEL", authorized("feature", async (message, sender) => {
+    const windowId = sender.tab?.windowId;
+    if (!Number.isInteger(windowId) || !/^[A-Z]{2,5}\d{3}[A-Z]?$/.test(message.course)) return rejectRequest();
+    // Open before awaiting storage so the click still carries user activation.
+    const opening = chrome.sidePanel.open({ windowId });
+    const { course, term, campus, instructors, siteKey } = message;
+    await Promise.all([opening, chrome.storage.session.set({
+      [`course-panel:${windowId}`]: { course, term, campus, instructors, siteKey }
+    })]);
+    return { ok: true };
+  })],
   ["SFU_WATCH_COURSE", authorized("extension feature", message => serialStorageChange(() => watchCourse(message)))],
   ["SFU_PLAN_COURSE", authorized("feature", message => serialStorageChange(() => planCourse(message)))],
   ["SFU_REVIEW_INSIGHTS", authorized("feature", SFUReviewStore)],
@@ -572,7 +587,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse(rejectRequest());
     return false;
   }
-  Promise.resolve().then(() => route.run(message, sender, context)).then(sendResponse, error => {
+  // Dispatch synchronously to preserve the user gesture for sidePanel.open.
+  async function dispatch() {
+    return route.run(message, sender, context);
+  }
+  dispatch().then(sendResponse, error => {
     const crowdmarkError = context.role === "crowdmark" && message.type.startsWith("SFU_CM_COURSE_");
     sendResponse(crowdmarkError ? { ok: false, error: error?.message || "Export failed" } : rejectRequest());
   });
